@@ -1,0 +1,112 @@
+@import "@fontsource/fraunces/latin-400.css";
+@import "@fontsource/fraunces/latin-500.css";
+@import "@fontsource/fraunces/latin-600.css";
+@import "@fontsource/fraunces/latin-400-italic.css";
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-bg: #100e0c;
+  --color-ink: #141210;
+  --color-surface: #1a1814;
+  --color-raised: #26221c;
+  --color-line: #3a342c;
+  --color-bone: #f3efe6;
+  --color-muted: #a3988c;
+  --color-verde: #1f8a70;
+  --color-mist: #c9efe4;
+  --color-gold: #e4bc78;
+  --color-danger: #d15a45;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background: var(--color-bg);
+    color: var(--color-bone);
+  }
+
+  body {
+    background: var(--color-bg);
+    color: var(--color-bone);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-mist);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-verde);
+    color: var(--color-bone);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.orbit {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: orbit 14s linear infinite;
+}
+
+.orbit-fast {
+  animation-duration: 1.15s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit {
+    animation: none;
+  }
+}
+
+/* Confirm dialogs + proof details + sticky mobile CTA */
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.7);
+}
+
+details > summary {
+  cursor: pointer;
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sticky-cta {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-fast {
+    animation: none;
+  }
+}

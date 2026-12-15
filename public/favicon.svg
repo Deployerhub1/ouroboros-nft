@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Ouroboros">
+  <rect width="32" height="32" rx="7" fill="#100e0c"/>
+  <path d="M23.9 12.7A8.8 8.8 0 1 1 14.5 7.8" fill="none" stroke="#f3efe6" stroke-width="3.15" stroke-linecap="round"/>
+  <path d="M20.6 5.7c2.15-.15 3.85 1.45 3.55 3.25-.28 1.55-1.9 2.25-3.25 1.55L18.7 8.05c.25-.85.85-2.05 1.9-2.35z" fill="#f3efe6"/>
+  <circle cx="22.85" cy="7.35" r="0.78" fill="#1f8a70"/>
+</svg>
