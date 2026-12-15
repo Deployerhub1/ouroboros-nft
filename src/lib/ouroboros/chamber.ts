@@ -89,6 +89,13 @@ const claimInput = z.object({
 const pageInput = z.object({
   limit: z.number().int().min(1).max(500).optional().default(100),
   offset: z.number().int().min(0).optional().default(0),
+  /** Optional Collection filters; omitted = unfiltered (backward compatible). */
+  generation: z.number().int().min(1).max(5).optional(),
+  difficulty: z.number().int().min(0).max(256).optional(),
+  finder: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{40}$/)
+    .optional(),
 });
 
 const ZERO_HASH = `0x${"00".repeat(32)}` as Hex;
@@ -187,7 +194,7 @@ function wordAt(body: string, index: number): bigint {
 }
 
 // ---------------------------------------------------------------------------
-// Schema (additive only; mirrors migrations/0005_chain_sync.sql)
+// Schema (additive only; mirrors migrations/0005_chain_sync.sql + 0006 index)
 // ---------------------------------------------------------------------------
 
 let schemaReady = false;
@@ -200,6 +207,7 @@ async function ensureSchema(sql: Sql): Promise<void> {
   await sql`alter table coil add column if not exists contract_address text`;
   await sql`alter table coil add column if not exists chain_id integer`;
   await sql`alter table coil add column if not exists last_synced_block bigint not null default 0`;
+  await sql`create index if not exists discoveries_contract_token_idx on discoveries (lower(contract_address), token_id)`;
   await sql`
     insert into coil (id, next_id, challenge, anchor_motes, last_mint_ms, minted)
     values (1, 1, ${challengeFor({ tokenId: 1 })}, ${OPENING_MOTES}, 0, 0)
@@ -696,38 +704,65 @@ export const getChamber = createServerFn({ method: "GET" }).handler(
   },
 );
 
+export type DiscoveriesPage = {
+  discoveries: Discovery[];
+  /** Count matching the filters (not just this page). */
+  total: number;
+  limit: number;
+  offset: number;
+  /** Distinct difficulties present for the pinned contract, ascending. */
+  difficulties: number[];
+};
+
 /** Paginated discoveries for the pinned contract, ascending by token id. */
 export const getDiscoveriesPage = createServerFn({ method: "POST" })
   .validator(pageInput)
-  .handler(
-    async ({
-      data,
-    }): Promise<{ discoveries: Discovery[]; total: number; limit: number; offset: number }> => {
-      const sql = await database();
-      const config = serverConfig();
-      await ensureSchema(sql);
-      await sharedSync(sql, config);
-      if (!config.contract) {
-        return { discoveries: [], total: 0, limit: data.limit, offset: data.offset };
-      }
-      const rows = await sql.query<DiscoveryRow>(
-        `select ${DISCOVERY_COLUMNS} from discoveries
-         where lower(contract_address) = $1
-         order by token_id asc limit $2 offset $3`,
-        [config.contract, data.limit, data.offset],
-      );
-      const [countRow] = await sql.query<{ n: number }>(
-        `select count(*)::int as n from discoveries where lower(contract_address) = $1`,
-        [config.contract],
-      );
-      return {
-        discoveries: rows.map(mapDiscovery).filter((item): item is Discovery => item !== null),
-        total: Number(countRow?.n ?? 0),
-        limit: data.limit,
-        offset: data.offset,
-      };
-    },
-  );
+  .handler(async ({ data }): Promise<DiscoveriesPage> => {
+    const sql = await database();
+    const config = serverConfig();
+    await ensureSchema(sql);
+    await sharedSync(sql, config);
+    if (!config.contract) {
+      return { discoveries: [], total: 0, limit: data.limit, offset: data.offset, difficulties: [] };
+    }
+    const where = ["lower(contract_address) = $1"];
+    const params: unknown[] = [config.contract];
+    if (data.generation !== undefined) {
+      params.push(data.generation);
+      where.push(`generation = $${params.length}`);
+    }
+    if (data.difficulty !== undefined) {
+      params.push(data.difficulty);
+      where.push(`difficulty = $${params.length}`);
+    }
+    if (data.finder !== undefined) {
+      params.push(data.finder.toLowerCase());
+      where.push(`lower(finder) = $${params.length}`);
+    }
+    const clause = where.join(" and ");
+    const rows = await sql.query<DiscoveryRow>(
+      `select ${DISCOVERY_COLUMNS} from discoveries
+       where ${clause}
+       order by token_id asc limit $${params.length + 1} offset $${params.length + 2}`,
+      [...params, data.limit, data.offset],
+    );
+    const [countRow] = await sql.query<{ n: number }>(
+      `select count(*)::int as n from discoveries where ${clause}`,
+      params,
+    );
+    const difficultyRows = await sql.query<{ difficulty: number }>(
+      `select distinct difficulty from discoveries
+       where lower(contract_address) = $1 order by difficulty asc`,
+      [config.contract],
+    );
+    return {
+      discoveries: rows.map(mapDiscovery).filter((item): item is Discovery => item !== null),
+      total: Number(countRow?.n ?? 0),
+      limit: data.limit,
+      offset: data.offset,
+      difficulties: difficultyRows.map((row) => Number(row.difficulty)),
+    };
+  });
 
 export const getDiscovery = createServerFn({ method: "POST" })
   .validator(z.object({ tokenId: z.number().int().min(1).max(MAX_SUPPLY) }))

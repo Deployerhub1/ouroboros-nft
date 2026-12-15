@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { OuroMark, RevealedSeal, isRevealed } from "@/components/mark";
 import { Shell } from "@/components/shell";
 import { buttonClass } from "@/components/ui";
@@ -7,7 +7,11 @@ import { NetworkPill, useWallet } from "@/components/wallet";
 import { cn } from "@/lib/cn";
 import { formatToll, padId, shortHex } from "@/lib/ouroboros/format";
 import { GENERATION_COUNT, GENERATION_SIZE, MAX_SUPPLY, generationOf } from "@/lib/ouroboros/protocol";
-import { useChamber } from "@/lib/ouroboros/store";
+import {
+  loadDiscoveriesPage,
+  useChamber,
+  type DiscoveriesPage,
+} from "@/lib/ouroboros/store";
 
 export const Route = createFileRoute("/chain")({
   component: CollectionPage,
@@ -26,16 +30,72 @@ function CollectionPage() {
 function Collection() {
   const ready = useChamber((state) => state.ready);
   const discoveries = useChamber((state) => state.discoveries);
+  const totalDiscoveries = useChamber((state) => state.totalDiscoveries);
+  const pinned = useChamber((state) => state.pinned);
   const minted = useChamber((state) => state.head.minted);
   const address = useWallet((state) => state.address);
   const [chapter, setChapter] = useState("all");
   const [bits, setBits] = useState("all");
   const [mineOnly, setMineOnly] = useState(false);
   const [page, setPage] = useState(0);
+  // Server page for the pinned contract. The snapshot only holds the most
+  // recent 50, so real pagination/filtering happens server-side; the
+  // snapshot list below is only a fallback (unpinned, loading, or error).
+  const [serverPage, setServerPage] = useState<DiscoveriesPage | null>(null);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState(false);
+
+  const finder = mineOnly && address ? address.toLowerCase() : undefined;
+  const generation = chapter === "all" ? undefined : Number(chapter);
+  const difficulty = bits === "all" ? undefined : Number(bits);
+
+  useEffect(() => {
+    if (!ready || !pinned) {
+      setServerPage(null);
+      setPageError(false);
+      return;
+    }
+    let live = true;
+    setPageLoading(true);
+    loadDiscoveriesPage({
+      limit: PER_PAGE,
+      offset: page * PER_PAGE,
+      generation,
+      difficulty,
+      finder,
+    })
+      .then((result) => {
+        if (!live) return;
+        setServerPage(result);
+        setPageError(false);
+      })
+      .catch(() => {
+        if (!live) return;
+        setServerPage(null);
+        setPageError(true);
+      })
+      .finally(() => {
+        if (live) setPageLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+    // totalDiscoveries refetches the current page as new seals are indexed.
+  }, [ready, pinned, page, generation, difficulty, finder, totalDiscoveries]);
+
+  // If filters/page move past the end (e.g. total shrank), step back.
+  useEffect(() => {
+    if (serverPage && page > 0 && serverPage.discoveries.length === 0 && serverPage.total > 0) {
+      setPage(Math.max(0, Math.ceil(serverPage.total / PER_PAGE) - 1));
+    }
+  }, [page, serverPage]);
 
   const bitChoices = useMemo(
-    () => [...new Set(discoveries.map((item) => item.difficulty))].sort((a, b) => a - b),
-    [discoveries],
+    () =>
+      serverPage && serverPage.difficulties.length > 0
+        ? serverPage.difficulties
+        : [...new Set(discoveries.map((item) => item.difficulty))].sort((a, b) => a - b),
+    [discoveries, serverPage],
   );
 
   const filtered = useMemo(
@@ -50,9 +110,13 @@ function Collection() {
     [address, bits, chapter, discoveries, mineOnly],
   );
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PER_PAGE));
+  const usingServer = pinned && serverPage !== null;
+  const matchCount = usingServer ? serverPage.total : filtered.length;
+  const pageCount = Math.max(1, Math.ceil(matchCount / PER_PAGE));
   const safePage = Math.min(page, pageCount - 1);
-  const visible = filtered.slice(safePage * PER_PAGE, safePage * PER_PAGE + PER_PAGE);
+  const visible = usingServer
+    ? serverPage.discoveries
+    : filtered.slice(safePage * PER_PAGE, safePage * PER_PAGE + PER_PAGE);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:py-12">
@@ -65,7 +129,7 @@ function Collection() {
         Every seal is found by proof, in order. Artwork stays covered until all 10,000 seals
         have minted — then every seal reveals at once. {minted.toLocaleString("en-US")} /{" "}
         {MAX_SUPPLY.toLocaleString("en-US")} minted so far
-        {discoveries.length < minted
+        {!usingServer && discoveries.length < minted
           ? ` · showing the ${discoveries.length.toLocaleString("en-US")} most recent records loaded here`
           : ""}
         .
@@ -123,12 +187,18 @@ function Collection() {
           Originally minted by me
         </label>
         <p className="flex items-end pb-2 font-mono text-xs text-muted" aria-live="polite">
-          {filtered.length.toLocaleString("en-US")} seals match
+          {matchCount.toLocaleString("en-US")} seals match
+          {pageLoading ? " · loading…" : ""}
         </p>
       </div>
 
       {!ready ? <p className="mt-8 text-muted">Loading the collection…</p> : null}
-      {ready && visible.length === 0 ? (
+      {ready && pageError ? (
+        <p className="mt-8 text-muted">
+          The full collection could not be loaded, so this shows the most recent seals only.
+        </p>
+      ) : null}
+      {ready && !pageLoading && visible.length === 0 ? (
         <p className="mt-8 text-muted">
           No seals match yet.{" "}
           <Link to="/" className="text-mist underline underline-offset-4">
@@ -173,7 +243,7 @@ function Collection() {
           <button
             type="button"
             className={buttonClass("ghost")}
-            disabled={safePage === 0}
+            disabled={safePage === 0 || pageLoading}
             onClick={() => setPage((p) => Math.max(0, p - 1))}
           >
             Previous
@@ -184,7 +254,7 @@ function Collection() {
           <button
             type="button"
             className={buttonClass("ghost")}
-            disabled={safePage >= pageCount - 1}
+            disabled={safePage >= pageCount - 1 || pageLoading}
             onClick={() => setPage((p) => p + 1)}
           >
             Next

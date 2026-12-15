@@ -1,6 +1,11 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import { getChamber, type ChamberSnapshot } from "./chamber.ts";
+import {
+  getChamber,
+  getDiscoveriesPage,
+  type ChamberSnapshot,
+  type DiscoveriesPage,
+} from "./chamber.ts";
 import {
   derive,
   isAddress,
@@ -13,7 +18,27 @@ import type { Discovery } from "./types.ts";
 import { OPENING_MOTES, TREASURY_ADDRESS, quoteOpen, type CoilHead, type OpenQuote } from "./wick.ts";
 
 export type { Discovery } from "./types.ts";
-export type { ChamberSnapshot } from "./chamber.ts";
+export type { ChamberSnapshot, DiscoveriesPage } from "./chamber.ts";
+
+export type DiscoveriesPageQuery = {
+  limit: number;
+  offset: number;
+  generation?: number;
+  difficulty?: number;
+  finder?: string;
+};
+
+/**
+ * One server-paginated, server-filtered page of discoveries for the pinned
+ * contract. The snapshot only carries the most recent 50, so the Collection
+ * page must use this to reach the whole supply. Throws on transport/server
+ * failure — callers fall back to the snapshot list.
+ */
+export async function loadDiscoveriesPage(
+  query: DiscoveriesPageQuery,
+): Promise<DiscoveriesPage> {
+  return getDiscoveriesPage({ data: query });
+}
 
 type Head = CoilHead & {
   treasury: Hex;
