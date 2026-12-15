@@ -102,17 +102,6 @@ function clearPending() {
   }
 }
 
-function HexRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="border-t border-line py-3">
-      <div className="flex items-center justify-between gap-3">
-        <span className="font-mono text-xs uppercase tracking-widest text-muted">{label}</span>
-        <CopyButton value={value} label={label} />
-      </div>
-      <p className="mt-1 break-all font-mono text-sm text-bone">{value}</p>
-    </div>
-  );
-}
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -680,7 +669,7 @@ export function Discover() {
           {phase === "searching" ? (
             <div className="mt-5 border border-gold bg-ink p-4">
               <p className="font-mono text-xs uppercase tracking-widest text-gold">
-                Searching{progress && progress.workers > 0 ? ` · ${progress.workers} workers` : ""}
+                Searching
               </p>
               <p aria-hidden="true" className="mt-2 font-display text-5xl tabular-nums text-bone">
                 {formatInt(progress?.attempts ?? 0)}
@@ -835,25 +824,6 @@ export function Discover() {
             <span>Only mint from ouroborosnft.xyz</span>
           </div>
 
-          <details className="mt-4 border-t border-line pt-3">
-            <summary className="min-h-11 font-mono text-xs uppercase tracking-widest text-muted">
-              Proof details ▾
-            </summary>
-            <div className="mt-2">
-              <HexRow label="Current challenge" value={open.challenge} />
-              {pending ? (
-                <>
-                  <HexRow label="Your nonce (keep private until confirmed)" value={pending.nonce} />
-                  <HexRow label="DNA" value={pending.dna} />
-                  <HexRow label="Echo" value={pending.echo} />
-                </>
-              ) : null}
-              <p className="py-3 text-sm text-muted">
-                Heat is measured in motes in the contract (8 motes = 1 bit; now{" "}
-                {open.liveMotes} motes).
-              </p>
-            </div>
-          </details>
         </section>
       </div>
 

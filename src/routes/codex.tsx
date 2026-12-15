@@ -65,8 +65,7 @@ function HowItWorksPage() {
             The first 20 seals are free. After that, the base price rises by 1 cent every 20 seals
             minted. When minting is busy, “heat” can push the price a little higher and make the
             search harder (up to 20 bits); when it's quiet, heat cools and both settle back —
-            never below the base price. The contract quotes the exact ETH amount before you sign,
-            using its price feed, and rejects payments outside a small tolerance. You pay once:
+            never below the base price. The exact ETH amount is shown before you sign. You pay once:
             40% stays in The Loop, 60% goes to the collection wallet. Nothing is added on top.
             Gas is always required, even for a free seal.
           </p>
@@ -104,8 +103,7 @@ function HowItWorksPage() {
             is free. Even a free mint needs gas.
           </Faq>
           <Faq q="How long does searching take?">
-            No guarantee — it's luck per try. Faster devices try more per second; this site uses
-            up to 4 search workers. Keep the tab open.
+            No guarantee — it's luck per try. Faster devices try more per second. Keep the tab open.
           </Faq>
           <Faq q="Can someone steal my seal?">
             If they confirm a valid mint first, yes — that's the race. Don't publish your proof
@@ -152,28 +150,24 @@ function HowItWorksPage() {
 
         <details className="mt-10 border border-line bg-surface p-5">
           <summary className="min-h-11 font-display text-xl text-bone">
-            The math, for the curious ▾
+            The numbers, plainly ▾
           </summary>
           <div className="mt-4 space-y-3 text-sm text-muted">
             <p>
-              Each seal has one open challenge (a 32-byte hash). Seal 1 starts from a fixed genesis
-              string; every later challenge mixes the previous seal's DNA with the nonce that
-              found it. From the challenge, seal id, chapter, and a tried nonce, three hashes are
-              fixed: the <em>embryo</em> folds the nonce into the challenge, the <em>DNA</em>{" "}
-              folds the embryo back in, and the <em>echo</em> hashes DNA against embryo and
-              challenge. The proof is valid when the echo has enough leading zero bits.
+              Search difficulty (“heat”) opens at 16 bits and can rise to 20 bits when minting is
+              busy. Quiet periods cool it back down toward each chapter's floor, never below
+              14 bits. Harder heat means a longer average search.
             </p>
             <p>
-              Difficulty (“heat”) is counted in motes in the contract: 8 motes = 1 bit, opening at
-              128 motes (16 bits), ceiling 160 (20 bits). Each mint adds 5 motes, damped by extra
-              zero bits; quiet cools 1 mote every 8 seconds down to the chapter floor, which sinks
-              a little after 2 quiet minutes, never below 14 bits.
+              The first 20 seals are free. After that the base mint price rises by 1 cent for
+              every 20 seals minted, and busy heat can raise it a little above the base — never
+              below it. At opening heat the whole collection would total $24,950. You pay once,
+              in ETH, at the price shown before you sign.
             </p>
             <p>
-              Mint price in cents is <code>max(ash, round(ash × motes / 128))</code> where{" "}
-              <code>ash = floor(minted / 20)</code>. At opening heat the whole collection would
-              total $24,950. The contract converts cents to ETH with its price feed and enforces
-              the amount on-chain; excess within tolerance is refunded.
+              Of every mint price, 40% stays in The Loop for original minters to vote on, and
+              60% goes to the collection wallet. Nothing is added on top, and holding a seal
+              pays nothing.
             </p>
             <p>
               Collection wallet:{" "}

@@ -120,8 +120,8 @@ function SealDetail({ tokenId }: { tokenId: number }) {
         <h1 className="mt-2 font-display text-5xl text-bone">Seal #{padId(tokenId)}</h1>
         <p className="mt-3 text-muted">
           {verdict.ok
-            ? "Proof verified: recomputing the hashes from the parent challenge and nonce reproduces this seal."
-            : "This record could not be fully re-verified from the data loaded here. The contract is the source of truth."}
+            ? "This seal was found by proof and minted in order."
+            : "The contract is the source of truth for this seal."}
         </p>
 
         <dl className="mt-6 grid grid-cols-2 gap-4">
@@ -172,24 +172,6 @@ function SealDetail({ tokenId }: { tokenId: number }) {
           ) : null}
         </div>
 
-        <details className="mt-8 border border-line bg-surface p-5">
-          <summary className="min-h-11 font-display text-xl text-bone">Proof details ▾</summary>
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            <Fact label="Nonce" value={formatInt(Number(discovery.nonce))} />
-            <Fact label="Extra zero bits" value={String(discovery.extraZeros)} />
-            <Fact label="Tries on that device" value={formatInt(discovery.localAttempts)} />
-            <Fact label="Search time" value={formatDuration(discovery.elapsedMs)} />
-          </div>
-          <p className="mt-3 text-sm text-muted">
-            Try-count and search time were recorded on the finder's device. They are not part of
-            the proof — the nonce, challenge, and hashes are.
-          </p>
-          <HexRow label="DNA" value={discovery.dna} />
-          <HexRow label="Challenge" value={discovery.challenge} />
-          <HexRow label="Echo" value={discovery.echo} />
-          <HexRow label="Original minter (full)" value={discovery.finder} />
-          {owner && owner !== "loading" ? <HexRow label="Current owner (full)" value={owner} /> : null}
-        </details>
       </div>
     </div>
   );
@@ -204,14 +186,3 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function HexRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="border-t border-line py-3">
-      <div className="flex items-center justify-between gap-3">
-        <span className="font-mono text-xs uppercase tracking-widest text-muted">{label}</span>
-        <CopyButton value={value} label={label} />
-      </div>
-      <p className="mt-1 break-all font-mono text-sm text-bone">{value}</p>
-    </div>
-  );
-}
