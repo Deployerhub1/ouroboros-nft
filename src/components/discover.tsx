@@ -450,6 +450,8 @@ export function Discover() {
         to: CONTRACT_ADDRESS,
         data,
         valueWei: freshQuote.requiredWei.toString(),
+        // Explicit buffer: estimation drift reverted a live testnet mint.
+        gasLimit: 450_000,
       });
       const sent: Pending = { ...pending, txHash: hash };
       savePending(sent);

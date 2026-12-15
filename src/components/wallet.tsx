@@ -92,6 +92,7 @@ export async function sendChainTransaction(args: {
   to: Hex;
   data: Hex;
   valueWei: string;
+  gasLimit?: number;
 }): Promise<string> {
   const eth = provider();
   if (!eth) throw new Error("No wallet in this browser. Install a wallet, then connect.");
@@ -131,6 +132,7 @@ export async function sendChainTransaction(args: {
           to: args.to,
           data: args.data,
           value: `0x${amount.toString(16)}`,
+          ...(args.gasLimit ? { gas: `0x${args.gasLimit.toString(16)}` } : {}),
         },
       ],
     });
