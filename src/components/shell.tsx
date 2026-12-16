@@ -68,7 +68,7 @@ export function Shell({ children }: { children: ReactNode }) {
           token.
         </p>
         <p className="mt-4 text-sm text-gold">
-          Only mint from ouroborosnft.xyz. We will never DM you a mint link.
+          Only mint from ouroborosnft.xyz.
         </p>
         <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-muted">
           {CONTRACT_ADDRESS ? (

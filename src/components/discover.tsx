@@ -875,7 +875,7 @@ export function Discover() {
         </article>
       </section>
 
-      {address ? <YourMints address={address} discoveries={discoveries} /> : null}
+      {address ? <YourMints address={address} discoveries={discoveries} totalMinted={head.minted} /> : null}
 
       {/* Sticky mobile CTA: the race button is always thumb-reachable. */}
       <div className="sticky-cta fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 px-4 pt-3 backdrop-blur-md lg:hidden">
@@ -892,7 +892,7 @@ export function Discover() {
   );
 }
 
-function YourMints({ address, discoveries }: { address: string; discoveries: Discovery[] }) {
+function YourMints({ address, discoveries, totalMinted }: { address: string; discoveries: Discovery[]; totalMinted: number }) {
   const mine = discoveries.filter(
     (item) => item.finder.toLowerCase() === address.toLowerCase(),
   );
@@ -914,7 +914,7 @@ function YourMints({ address, discoveries }: { address: string; discoveries: Dis
                 </p>
               </div>
               <div className="w-20 shrink-0">
-                {isRevealed(item.claimedAt) ? (
+                {isRevealed(totalMinted) ? (
                   <RevealedSeal dna={item.dna} tokenId={item.tokenId} />
                 ) : (
                   <OuroMark tokenId={item.tokenId} chapter={generationOf(item.tokenId)} />
