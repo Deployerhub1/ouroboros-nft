@@ -876,6 +876,8 @@ export function Discover() {
         </article>
       </section>
 
+      <MechanismShowcase />
+
       {address ? <YourMints address={address} discoveries={discoveries} totalMinted={head.minted} /> : null}
 
       {/* Sticky mobile CTA: the race button is always thumb-reachable. */}
@@ -890,6 +892,135 @@ export function Discover() {
         </button>
       </div>
     </div>
+  );
+}
+
+function MechanismShowcase() {
+  const stats: Array<[string, string]> = [
+    ["10,000", "seals, found one at a time"],
+    ["65,536", "average tries at opening difficulty"],
+    ["16 → 20", "bits of heat as minting heats up"],
+    ["5 × 2,000", "chapters, each harder than the last"],
+    ["20 loops", "of 500 seals, 40% pooled in each"],
+    ["$24,950", "whole collection at opening heat"],
+  ];
+  const cards: Array<[string, string, string]> = [
+    [
+      "01 · The search is the mint",
+      "Every seal begins as a puzzle only one browser can crack first. Yours tries tens of thousands of numbers a second, hunting for the rare one the contract accepts. Each extra bit of difficulty doubles the hunt — 16 bits averages 65,536 tries, 20 bits over a million.",
+      "2¹⁶ = 65,536 · 2²⁰ = 1,048,576",
+    ],
+    [
+      "02 · Heat you can feel",
+      "Every mint stokes the fire: difficulty climbs toward 20 bits while the chain is busy, then cools when it goes quiet. Five chapters of 2,000 seals raise the floor as the collection grows, so late seals are genuinely harder-won than early ones.",
+      "16 bits open · 20 bits ceiling · 14-bit floor",
+    ],
+    [
+      "03 · A price that climbs by pennies",
+      "The first 20 seals are free. After that the price rises by a single cent every 20 seals — the last seal costs $4.99 at opening heat. The entire 10,000-seal collection totals $24,950, and 40% of every mint pools into The Loop.",
+      "$0.00 → $4.99 · 40% to The Loop",
+    ],
+    [
+      "04 · Sealed until the end",
+      "Nobody sees their artwork while minting runs — not even the minter. When seal 10,000 lands, all 10,000 reveal in the same moment. Artwork and metadata live fully on-chain, your name as discoverer is recorded forever even if you sell, and secondary sales carry a 5% royalty.",
+      "10,000 sealed · 1 reveal · 5% royalty",
+    ],
+  ];
+  return (
+    <section className="mt-16" aria-label="The mechanism">
+      <p className="font-mono text-xs uppercase tracking-widest text-gold">The mechanism</p>
+      <h2 className="mt-3 max-w-2xl font-display text-3xl leading-tight text-bone sm:text-4xl">
+        A collection that has to be <span className="italic text-mist">mined into existence.</span>
+      </h2>
+      <p className="mt-3 max-w-2xl text-muted">
+        No allowlist, no reveal schedule, no picture to pick. One seal exists at a time, the math
+        decides who finds it, and the first confirmed mint keeps it.
+      </p>
+
+      <dl className="mt-8 grid grid-cols-2 border border-line lg:grid-cols-6">
+        {stats.map(([value, label], i) => (
+          <div
+            key={label}
+            className={`border-line p-4 ${i % 2 === 1 ? "border-l" : ""} ${i >= 2 ? "border-t lg:border-t-0" : ""} ${i > 0 ? "lg:border-l" : ""}`}
+          >
+            <dt className="sr-only">{label}</dt>
+            <dd className="font-display text-2xl text-bone sm:text-3xl">{value}</dd>
+            <dd className="mt-1 font-mono text-[11px] uppercase tracking-widest text-muted">
+              {label}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        {cards.map(([title, body, foot]) => (
+          <article key={title} className="border border-line bg-surface p-5">
+            <h3 className="font-display text-xl text-bone">{title}</h3>
+            <p className="mt-2 text-sm leading-relaxed text-muted">{body}</p>
+            <p className="mt-4 border-t border-line pt-3 font-mono text-xs text-gold">{foot}</p>
+          </article>
+        ))}
+      </div>
+
+      <figure className="mt-4 border border-line bg-surface p-5">
+        <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="font-display text-xl text-bone">Price climbs. Heat breathes.</span>
+          <span className="font-mono text-[11px] uppercase tracking-widest text-muted">
+            Seal 1 → 10,000
+          </span>
+        </figcaption>
+        <svg
+          viewBox="0 0 720 180"
+          className="mt-4 w-full"
+          role="img"
+          aria-label="Mint price rises from free to $4.99 across 10,000 seals while search difficulty moves between 14 and 20 bits"
+        >
+          {[30, 75, 120, 165].map((y) => (
+            <line key={y} x1="40" x2="700" y1={y} y2={y} stroke="#3a342c" strokeWidth="1" />
+          ))}
+          {[40, 172, 304, 436, 568, 700].map((x) => (
+            <line key={x} x1={x} x2={x} y1="30" y2="165" stroke="#3a342c" strokeWidth="1" />
+          ))}
+          <polyline
+            points="40,165 172,165 304,132 436,99 568,66 700,33"
+            fill="none"
+            stroke="#e4bc78"
+            strokeWidth="2"
+          />
+          <polyline
+            points="40,98 130,72 220,90 310,58 400,82 490,50 580,74 700,44"
+            fill="none"
+            stroke="#c9efe4"
+            strokeWidth="1.5"
+          />
+          <circle cx="700" cy="33" r="3.5" fill="#e4bc78" />
+          <circle cx="40" cy="165" r="3.5" fill="#e4bc78" />
+          <text x="40" y="20" fill="#e4bc78" fontFamily="monospace" fontSize="11">
+            PRICE $0 → $4.99
+          </text>
+          <text x="700" y="20" fill="#c9efe4" fontFamily="monospace" fontSize="11" textAnchor="end">
+            HEAT 14–20 BITS
+          </text>
+          {["CH.1", "CH.2", "CH.3", "CH.4", "CH.5"].map((label, i) => (
+            <text
+              key={label}
+              x={106 + i * 132}
+              y="178"
+              fill="#a3988c"
+              fontFamily="monospace"
+              fontSize="10"
+              textAnchor="middle"
+            >
+              {label}
+            </text>
+          ))}
+        </svg>
+        <p className="mt-2 text-sm text-muted">
+          Gold: the mint price steps up a cent every 20 seals. Mint: search difficulty rises with
+          every mint and cools in the quiet — the harder the hunt, the hotter the chain.
+        </p>
+      </figure>
+    </section>
   );
 }
 

@@ -92,6 +92,65 @@ function HowItWorksPage() {
           </p>
         </Section>
 
+        <Section title="The mechanism">
+          <p>
+            Most collections are minted from a folder of pictures someone made in advance.
+            Ouroboros has no folder. Each seal is a math puzzle with exactly one open slot: your
+            browser searches for a number whose proof clears the current difficulty, and the
+            contract — not a server, not a team — checks the math and mints. Until that moment,
+            the seal does not exist.
+          </p>
+          <div className="mt-5 grid grid-cols-2 border border-line sm:grid-cols-3">
+            {(
+              [
+                ["65,536", "average tries at 16 bits"],
+                ["1,048,576", "average tries at 20 bits"],
+                ["×2", "harder with every extra bit"],
+                ["5 × 2,000", "chapters, rising floors"],
+                ["20 × 500", "loops, 40% pooled"],
+                ["$24,950", "all 10,000 at opening heat"],
+              ] as Array<[string, string]>
+            ).map(([value, label], i) => (
+              <div
+                key={label}
+                className={`border-line p-4 ${i % 2 === 1 ? "border-l sm:border-l-0" : ""} ${i >= 2 ? "border-t sm:border-t-0" : ""} ${i % 3 !== 0 ? "sm:border-l" : ""} ${i >= 3 ? "sm:border-t" : ""}`}
+              >
+                <p className="font-display text-2xl text-bone">{value}</p>
+                <p className="mt-1 font-mono text-[11px] uppercase tracking-widest text-muted">
+                  {label}
+                </p>
+              </div>
+            ))}
+          </div>
+          <h3 className="mt-6 font-display text-2xl text-bone">Difficulty that breathes</h3>
+          <p className="mt-2">
+            The search opens at 16 bits — about 1 in {formatInt(expectedAttempts(16))} tries
+            works, a hunt you can watch. Every mint stokes the heat toward the 20-bit ceiling,
+            where the average hunt passes a million tries. When minting goes quiet, heat cools
+            back down. Five chapters of 2,000 seals raise the floor as the collection grows, and
+            heat never falls below 14 bits — a late seal is always harder-won than an early one.
+          </p>
+          <h3 className="mt-6 font-display text-2xl text-bone">A price in pennies</h3>
+          <p className="mt-2">
+            The first 20 seals are free. From there the price rises by one cent every 20 seals:
+            seal 500 costs about 24 cents at opening heat, seal 5,000 about $2.49, and the final
+            seal $4.99. Mint the whole collection at opening heat and it totals $24,950 — of
+            which 40% pools into The Loop, loop by loop, for minters to vote to one recipient.
+          </p>
+          <h3 className="mt-6 font-display text-2xl text-bone">Sealed, then all at once</h3>
+          <p className="mt-2">
+            Every seal wears the covered mark while minting runs. There is no early reveal, no
+            rarity peek, no choosing: when seal 10,000 mints, all 10,000 artworks reveal in the
+            same moment. The artwork and metadata live fully on-chain — no server to switch off —
+            the discoverer of each seal is recorded forever, even after a sale, and secondary
+            sales carry a 5% royalty.
+          </p>
+          <p className="mt-4 border-l-2 border-gold pl-3">
+            One seal at a time. One open puzzle. The first confirmed mint keeps it — that race is
+            the collection.
+          </p>
+        </Section>
+
         <Section title="Questions">
           <Faq q="Do I choose my artwork?">
             No. The proof you find determines it, and it stays covered until the whole collection has minted out.
