@@ -20,6 +20,8 @@ import {
   mintCalldata,
   readChainHead,
   readClaimable,
+  readDiscovererOf,
+  readOwnerOf,
   readQuoteToll,
   sealLogMatches,
   waitForReceipt,
@@ -131,10 +133,14 @@ export function Discover() {
   const [gasWei, setGasWei] = useState<bigint | null>(null);
   const [claimable, setClaimable] = useState<bigint>(0n);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [confirmStartedAt, setConfirmStartedAt] = useState<number | null>(null);
+  const [checkingNow, setCheckingNow] = useState(false);
   const solverRef = useRef<SolverHandle | null>(null);
   const snapRef = useRef<{ tokenId: number; challenge: Hex } | null>(null);
   const mintingRef = useRef(false);
   const resumedRef = useRef(false);
+  const confirmingRef = useRef<Set<string>>(new Set());
+  const wakeConfirmRef = useRef<(() => void) | null>(null);
 
   const pinned = CONTRACT_ADDRESS !== null;
   const head: CoilHead = chainHead ?? {
@@ -232,45 +238,116 @@ export function Discover() {
   const confirmBroadcast = useCallback(
     async (proof: Pending) => {
       if (!proof.txHash || !CONTRACT_ADDRESS) return;
+      const txHash = proof.txHash;
+      // One confirmation loop per transaction, however often this is called
+      // (submit, reload-resume, Check again). It runs on plain RPC reads, so
+      // disconnecting the wallet never stops it.
+      if (confirmingRef.current.has(txHash)) {
+        wakeConfirmRef.current?.();
+        return;
+      }
+      confirmingRef.current.add(txHash);
       setPhase("minting");
-      setBusy(true);
+      setConfirmStartedAt((prev) => prev ?? Date.now());
+      const startedAt = Date.now();
+      let delayMs = 3_000;
       try {
-        const receipt = await waitForReceipt(proof.txHash, { confirmations: 2 });
-        if (!receipt) {
+        for (;;) {
+          const receipt = await waitForReceipt(txHash, {
+            confirmations: 2,
+            timeoutMs: 20_000,
+            pollMs: 1_500,
+          });
+          if (receipt && receipt.status !== "0x1") {
+            clearPending();
+            setPending(null);
+            setPhase("idle");
+            setNote(
+              "That mint did not go through — someone else may have confirmed first. You paid gas only; no mint price was taken. Search for the next seal.",
+            );
+            void refreshChain();
+            return;
+          }
+          if (
+            receipt &&
+            sealLogMatches(receipt.logs, proof.tokenId, proof.finder, CONTRACT_ADDRESS)
+          ) {
+            clearPending();
+            setClaimed(proof);
+            setPending(null);
+            setPhase("claimed");
+            setNote(null);
+            void refreshChain();
+            void useWallet.getState().refresh();
+            return;
+          }
+          // Receipt missing, or confirmed without our mint log: ask the
+          // contract who discovered/owns this seal instead of stranding.
+          const [discoverer, owner, freshHead] = await Promise.all([
+            readDiscovererOf(proof.tokenId, CONTRACT_ADDRESS),
+            readOwnerOf(proof.tokenId, CONTRACT_ADDRESS),
+            readChainHead(CONTRACT_ADDRESS).catch(() => null),
+          ]);
+          if (freshHead) setChainHead(freshHead);
+          const mintedPast =
+            freshHead !== null && freshHead.minted >= proof.tokenId;
+          const winner = discoverer ?? (mintedPast ? owner : null);
+          if (winner && winner.toLowerCase() === proof.finder.toLowerCase()) {
+            clearPending();
+            setClaimed(proof);
+            setPending(null);
+            setPhase("claimed");
+            setNote(null);
+            void refreshChain();
+            void useWallet.getState().refresh();
+            return;
+          }
+          if (winner && mintedPast) {
+            clearPending();
+            setPending(null);
+            setPhase("idle");
+            setNote(RACE_NOTE);
+            void refreshChain();
+            return;
+          }
+          const elapsedSec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
           setNote(
-            "Transaction sent, still confirming. The seal is yours only when it confirms — this page will keep checking, and reloading is safe.",
+            elapsedSec > 180
+              ? `Still confirming after ${elapsedSec}s — this is taking longer than usual. Check the transaction on the explorer; if your wallet offers speed-up, you can use it. This page keeps checking either way.`
+              : `Still confirming — checking the chain every few seconds (${elapsedSec}s so far). Reloading or disconnecting is safe; this keeps checking.`,
           );
-          return;
+          // Interruptible wait: Check again wakes the loop immediately.
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, delayMs);
+            wakeConfirmRef.current = () => {
+              window.clearTimeout(timer);
+              resolve();
+            };
+          });
+          wakeConfirmRef.current = null;
+          delayMs = Math.min(10_000, Math.round(delayMs * 1.5));
         }
-        if (receipt.status !== "0x1") {
-          clearPending();
-          setPending(null);
-          setPhase("idle");
-          setNote(
-            "That mint did not go through — someone else may have confirmed first. You paid gas only; no mint price was taken. Search for the next seal.",
-          );
-          void refreshChain();
-          return;
-        }
-        if (!sealLogMatches(receipt.logs, proof.tokenId, proof.finder, CONTRACT_ADDRESS)) {
-          setNote(
-            "The transaction confirmed but did not mint this seal. Check it on the explorer before searching again.",
-          );
-          return;
-        }
-        clearPending();
-        setClaimed(proof);
-        setPending(null);
-        setPhase("claimed");
-        setNote(null);
-        void refreshChain();
-        void useWallet.getState().refresh();
       } finally {
+        confirmingRef.current.delete(txHash);
+        wakeConfirmRef.current = null;
+        setConfirmStartedAt(null);
+        setCheckingNow(false);
         setBusy(false);
       }
     },
     [refreshChain],
   );
+
+  const checkAgain = useCallback(() => {
+    setCheckingNow(true);
+    setNote("Checking the chain again now…");
+    if (wakeConfirmRef.current) {
+      wakeConfirmRef.current();
+    } else if (pending?.txHash) {
+      void confirmBroadcast(pending);
+    }
+    window.setTimeout(() => setCheckingNow(false), 2_500);
+  }, [confirmBroadcast, pending]);
 
   // Resume a persisted proof / broadcast after reload.
   useEffect(() => {
@@ -525,7 +602,11 @@ export function Discover() {
         action: () => void submitClaim(),
       };
     if (phase === "minting")
-      return { label: "Confirming on chain…", disabled: true, action: () => undefined };
+      return {
+        label: checkingNow ? "Checking…" : "Check again",
+        disabled: false,
+        action: () => checkAgain(),
+      };
     if (phase === "claimed")
       return {
         label: `Search for Seal #${padId(open.tokenId)}`,
@@ -721,7 +802,26 @@ export function Discover() {
 
           {phase === "minting" && pending?.txHash ? (
             <div className="mt-5 border border-line bg-ink p-4">
-              <p className="text-bone">Transaction sent. The seal is yours only when it confirms.</p>
+              <p className="text-bone">
+                <span
+                  aria-hidden="true"
+                  className="mr-2 inline-block h-3 w-3 animate-spin rounded-full border-2 border-gold border-t-transparent align-[-2px]"
+                />
+                Confirming on chain… checking every few seconds
+                {confirmStartedAt
+                  ? ` (${Math.max(0, Math.round((nowMs - confirmStartedAt) / 1000))}s)`
+                  : ""}
+                . The seal is yours only when it confirms.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  className={buttonClass("ghost")}
+                  onClick={() => checkAgain()}
+                >
+                  {checkingNow ? "Checking…" : "Check again"}
+                </button>
+              </div>
               <a
                 className="mt-2 inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-widest text-gold underline"
                 href={explorerTxUrl(pending.txHash)}

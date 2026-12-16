@@ -1,6 +1,8 @@
 import type { Hex } from "./protocol.ts";
 import {
   CLAIMABLE_SELECTOR,
+  DISCOVERER_OF_SELECTOR,
+  OWNER_OF_SELECTOR,
   HEAD_SELECTOR,
   MINT_SELECTOR,
   QUOTE_TOLL_SELECTOR,
@@ -17,6 +19,8 @@ export {
   QUOTE_TOLL_SELECTOR,
   SEAL_MINTED_TOPIC,
   WITHDRAW_CLAIM_SELECTOR,
+  DISCOVERER_OF_SELECTOR,
+  OWNER_OF_SELECTOR,
 };
 
 export function encodeUint256(value: bigint): string {
@@ -60,14 +64,20 @@ export function sealLogMatches(
 /* The pinned contract is the source of truth for head and price.      */
 /* ------------------------------------------------------------------ */
 
-const RPC_TIMEOUT_MS = 6_000;
+const RPC_TIMEOUT_MS = 8_000;
+// Remember the endpoint that last answered so a dead one is not retried
+// first on every call; failures rotate to the next fallback.
+let rpcStartIndex = 0;
 
 export async function rpcCall<T = unknown>(
   method: string,
   params: unknown[],
 ): Promise<T> {
   let last: unknown = null;
-  for (const url of ROBINHOOD.rpcUrls) {
+  const urls = ROBINHOOD.rpcUrls;
+  for (let i = 0; i < urls.length; i++) {
+    const index = (rpcStartIndex + i) % urls.length;
+    const url = urls[index]!;
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -87,6 +97,7 @@ export async function rpcCall<T = unknown>(
         last = new Error(body.error.message ?? "RPC error");
         continue;
       }
+      rpcStartIndex = index;
       return body.result as T;
     } catch (error) {
       last = error;
@@ -171,6 +182,43 @@ export async function readClaimable(
   return words[0] ?? 0n;
 }
 
+function addressWord(raw: string): string | null {
+  const body = raw.startsWith("0x") ? raw.slice(2) : raw;
+  if (body.length < 64) return null;
+  const addr = `0x${body.slice(24, 64)}`.toLowerCase();
+  return /^0x0{40}$/.test(addr) ? null : addr;
+}
+
+/** ownerOf(tokenId); null when the seal does not exist yet or RPC fails. */
+export async function readOwnerOf(
+  tokenId: number,
+  contract: string = CONTRACT_ADDRESS ?? "",
+): Promise<string | null> {
+  if (!contract) return null;
+  try {
+    return addressWord(
+      await ethCall(contract, `${OWNER_OF_SELECTOR}${encodeUint256(BigInt(tokenId))}`),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** discovererOf(tokenId) — original minter, unchanged by transfers. */
+export async function readDiscovererOf(
+  tokenId: number,
+  contract: string = CONTRACT_ADDRESS ?? "",
+): Promise<string | null> {
+  if (!contract) return null;
+  try {
+    return addressWord(
+      await ethCall(contract, `${DISCOVERER_OF_SELECTOR}${encodeUint256(BigInt(tokenId))}`),
+    );
+  } catch {
+    return null;
+  }
+}
+
 export function withdrawClaimCalldata(): Hex {
   return WITHDRAW_CLAIM_SELECTOR as Hex;
 }
@@ -196,17 +244,28 @@ export async function waitForReceipt(
 ): Promise<TxReceipt | null> {
   const confirmations = opts.confirmations ?? 2;
   const timeoutMs = opts.timeoutMs ?? 180_000;
-  const pollMs = opts.pollMs ?? 2_000;
+  const pollMs = opts.pollMs ?? 1_500;
   const started = Date.now();
+  let receiptSeen = 0;
+  let depthFailures = 0;
   while (Date.now() - started < timeoutMs) {
     try {
       const receipt = await getReceipt(txHash);
       if (receipt) {
         if (receipt.status !== "0x1") return receipt;
+        receiptSeen += 1;
         if (confirmations <= 1) return receipt;
-        const headHex = await rpcCall<string>("eth_blockNumber", []);
-        const depth = Number(BigInt(headHex)) - Number(BigInt(receipt.blockNumber)) + 1;
-        if (depth >= confirmations) return receipt;
+        try {
+          const headHex = await rpcCall<string>("eth_blockNumber", []);
+          const depth = Number(BigInt(headHex)) - Number(BigInt(receipt.blockNumber)) + 1;
+          if (depth >= confirmations) return receipt;
+          depthFailures = 0;
+        } catch {
+          depthFailures += 1;
+          // A successful receipt seen twice is proof enough if the depth
+          // check itself keeps failing — never hang on eth_blockNumber.
+          if (receiptSeen >= 2 && depthFailures >= 2) return receipt;
+        }
       }
     } catch {
       // Transient RPC trouble: keep waiting until timeout.
