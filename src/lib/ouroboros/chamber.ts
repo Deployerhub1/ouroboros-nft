@@ -232,6 +232,61 @@ let schemaReady = false;
 
 async function ensureSchema(sql: Sql): Promise<void> {
   if (schemaReady) return;
+  // Fresh production DBs (e.g. a new Neon DATABASE_URL) may have no tables
+  // at all — migrations are not guaranteed to have run. Create the full
+  // schema first (mirrors migrations 0002/0003_loop/0004/0005), then keep
+  // the additive alters below for older DBs missing newer columns.
+  // Upsert conflict target is token_id (primary key); dna stays unique.
+  await sql`
+    create table if not exists discoveries (
+      token_id integer primary key,
+      generation integer not null,
+      difficulty integer not null,
+      nonce text not null,
+      scan_origin text not null,
+      embryo text not null,
+      dna text not null unique,
+      echo text not null,
+      challenge text not null,
+      extra_zeros integer not null,
+      local_attempts integer not null,
+      elapsed_ms integer not null,
+      commitment text not null,
+      finder text not null,
+      claimed_at_ms bigint not null,
+      toll_cents integer not null,
+      toll_wei text not null,
+      eth_usd text not null,
+      toll_status text not null,
+      tx_hash text,
+      loop_id integer,
+      loop_cents integer not null default 0,
+      dev_cents integer not null default 0,
+      loop_wei text not null default '0',
+      dev_wei text not null default '0',
+      loop_credited boolean not null default false,
+      contract_address text,
+      block_number bigint,
+      anchor_after_motes integer
+    )`;
+  await sql`
+    create table if not exists coil (
+      id integer primary key,
+      next_id integer not null,
+      challenge text not null,
+      anchor_motes integer not null,
+      last_mint_ms bigint not null,
+      minted integer not null,
+      contract_address text,
+      chain_id integer,
+      last_synced_block bigint not null default 0
+    )`;
+  await sql`alter table discoveries add column if not exists loop_id integer`;
+  await sql`alter table discoveries add column if not exists loop_cents integer not null default 0`;
+  await sql`alter table discoveries add column if not exists dev_cents integer not null default 0`;
+  await sql`alter table discoveries add column if not exists loop_wei text not null default '0'`;
+  await sql`alter table discoveries add column if not exists dev_wei text not null default '0'`;
+  await sql`alter table discoveries add column if not exists loop_credited boolean not null default false`;
   await sql`alter table discoveries add column if not exists contract_address text`;
   await sql`alter table discoveries add column if not exists block_number bigint`;
   await sql`alter table discoveries add column if not exists anchor_after_motes integer`;

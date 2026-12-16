@@ -128,8 +128,10 @@ function Collection() {
       <h1 className="mt-3 font-display text-4xl text-bone sm:text-5xl">Collection</h1>
       <p className="mt-3 max-w-2xl text-muted">
         Every seal is found by proof, in order. Artwork stays covered until all 10,000 seals
-        have minted — then every seal reveals at once. {minted.toLocaleString("en-US")} /{" "}
-        {MAX_SUPPLY.toLocaleString("en-US")} minted so far
+        have minted — then every seal reveals at once.{" "}
+        {syncError && minted === 0 && discoveries.length === 0
+          ? "Minted count could not be loaded just now."
+          : `${minted.toLocaleString("en-US")} / ${MAX_SUPPLY.toLocaleString("en-US")} minted so far`}
         {!usingServer && discoveries.length < minted
           ? ` · showing the ${discoveries.length.toLocaleString("en-US")} most recent records loaded here`
           : ""}
@@ -188,7 +190,7 @@ function Collection() {
           Originally minted by me
         </label>
         <p className="flex items-end pb-2 font-mono text-xs text-muted" aria-live="polite">
-          {syncError && matchCount === 0 && minted > 0
+          {syncError && matchCount === 0
             ? "catching up…"
             : `${matchCount.toLocaleString("en-US")} seals match`}
           {pageLoading ? " · loading…" : ""}
@@ -198,8 +200,9 @@ function Collection() {
       {!ready ? <p className="mt-8 text-muted">Loading the collection…</p> : null}
       {ready && syncError ? (
         <p className="mt-8 text-gold" aria-live="polite">
-          Collection is catching up… {minted.toLocaleString("en-US")} seals have minted so far;
-          the list below fills in as each one is indexed.
+          {minted > 0
+            ? `Collection is catching up… ${minted.toLocaleString("en-US")} seals have minted so far; the list below fills in as each one is indexed.`
+            : "The collection could not be loaded just now — this is not a count of zero. Retrying automatically…"}
         </p>
       ) : null}
       {ready && pageError ? (

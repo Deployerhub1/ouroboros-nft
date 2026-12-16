@@ -158,6 +158,9 @@ export function useHydrateChamber() {
         useChamber.setState({
           ready: true,
           error: "The chain could not be read. The search can wait.",
+          // Surface on Collection too — a failed load must not look like
+          // a truthful 0 minted.
+          syncError: "The collection could not be loaded just now. Retrying…",
         });
       } finally {
         pulling = false;
