@@ -31,6 +31,22 @@ type WalletStore = {
 
 const WALLET_OFF = "ouroboros-wallet-off";
 
+/** Some installed providers never answer; never let one hang the UI. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error("Wallet timed out");
+      err.name = "WalletTimeout";
+      reject(err);
+    }, ms);
+    promise.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); },
+    );
+  });
+}
+const isTimeout = (e: unknown) => (e as Error)?.name === "WalletTimeout";
+
 function walletHeldOff(): boolean {
   try {
     return sessionStorage.getItem(WALLET_OFF) === "1";
@@ -62,6 +78,7 @@ let chosen: EthereumProvider | null = null;
 let discoveryStarted = false;
 let discoveryDispatched = false;
 let onProviderChange: () => void = () => {};
+let connecting = false;
 
 function attachListeners(eth: EthereumProvider) {
   if (!eth.on || listened.has(eth)) return;
@@ -122,6 +139,8 @@ function candidates(): EthereumProvider[] {
       }
     ).ethereum;
     eth?.providers?.forEach(push);
+    // OKX injects its own provider object alongside window.ethereum.
+    push((window as unknown as { okxwallet?: EthereumProvider }).okxwallet);
     push(eth);
   }
   return list;
@@ -136,18 +155,22 @@ async function pickAuthorized(): Promise<{
   eth: EthereumProvider;
   accounts: string[];
 } | null> {
-  for (const eth of candidates()) {
-    try {
-      const accounts = (await eth.request({ method: "eth_accounts" })) as string[];
-      if (accounts?.[0]) {
-        chosen = eth;
-        return { eth, accounts };
+  const list = candidates();
+  const results = await Promise.all(
+    list.map(async (eth) => {
+      try {
+        const accounts = (await withTimeout(
+          eth.request({ method: "eth_accounts" }), 2500,
+        )) as string[];
+        return accounts?.[0] ? { eth, accounts } : null;
+      } catch {
+        return null; /* locked, not ready, or hanging — skip it */
       }
-    } catch {
-      /* wallet locked or not ready — try the next one */
-    }
-  }
-  return null;
+    }),
+  );
+  const found = results.find((r) => r !== null) ?? null;
+  if (found) chosen = found.eth;
+  return found;
 }
 
 function parseChainId(value: unknown): number | null {
@@ -160,16 +183,16 @@ function parseChainId(value: unknown): number | null {
 }
 
 async function readSession(eth: EthereumProvider, known?: string[]) {
-  const accounts = known ?? ((await eth.request({ method: "eth_accounts" })) as string[]);
-  const chain = parseChainId(await eth.request({ method: "eth_chainId" }));
+  const accounts = known ?? ((await withTimeout(eth.request({ method: "eth_accounts" }), 2500)) as string[]);
+  const chain = parseChainId(await withTimeout(eth.request({ method: "eth_chainId" }), 4000).catch(() => null));
   const address = accounts[0] ? normalizeAddress(accounts[0]) : null;
   let balanceWei: bigint | null = null;
   if (address && chain === SETTLEMENT_CHAIN_ID) {
     try {
-      const raw = (await eth.request({
+      const raw = (await withTimeout(eth.request({
         method: "eth_getBalance",
         params: [address, "latest"],
-      })) as string;
+      }), 4000)) as string;
       balanceWei = BigInt(raw);
     } catch {
       balanceWei = null;
@@ -195,7 +218,7 @@ export async function sendChainTransaction(args: {
   // Use the wallet that actually holds the sending account.
   for (const candidate of candidates()) {
     try {
-      const accs = (await candidate.request({ method: "eth_accounts" })) as string[];
+      const accs = (await withTimeout(candidate.request({ method: "eth_accounts" }), 2500)) as string[];
       if (accs?.[0] && normalizeAddress(accs[0]) === args.from.toLowerCase()) {
         eth = candidate;
         chosen = candidate;
@@ -214,8 +237,8 @@ export async function sendChainTransaction(args: {
   if (amount < 0n) throw new Error("The mint price could not be read. Nothing was sent.");
 
   const [chainRaw, accountsRaw] = await Promise.all([
-    eth.request({ method: "eth_chainId" }),
-    eth.request({ method: "eth_accounts" }),
+    withTimeout(eth.request({ method: "eth_chainId" }), 4000),
+    withTimeout(eth.request({ method: "eth_accounts" }), 4000),
   ]);
   const chain = parseChainId(chainRaw);
   if (chain !== SETTLEMENT_CHAIN_ID) {
@@ -276,7 +299,7 @@ export const useWallet = create<WalletStore>((set, get) => ({
       set({ phase: "absent", address: null, chainId: null, balanceWei: null });
       return;
     }
-    try {
+    const work = (async () => {
       const found = await pickAuthorized();
       if (!found) {
         set({ phase: "ready", address: null, chainId: null, balanceWei: null });
@@ -284,45 +307,63 @@ export const useWallet = create<WalletStore>((set, get) => ({
       }
       const session = await readSession(found.eth, found.accounts);
       set({ phase: "ready", ...session, note: null });
+    })();
+    try {
+      await withTimeout(work, 3000);
     } catch {
-      set({ phase: "ready", address: null, chainId: null, balanceWei: null });
+      // A provider is hanging — settle as ready-but-not-connected so the
+      // Connect button shows instead of "Wallet…" forever.
+      if (get().phase === "pending") {
+        set({ phase: "ready", address: null, chainId: null, balanceWei: null });
+      }
     }
   },
   connect: async () => {
-    const list = candidates();
-    if (list.length === 0) {
-      set({
-        phase: "absent",
-        note: "No wallet found in this browser. Open this page in your wallet's browser, or install a wallet extension.",
-      });
-      return;
-    }
-    setWalletOff(false);
-    // Already connected in one of the installed wallets? Use that one.
-    if (await pickAuthorized()) {
-      await get().refresh();
-      const { address, chainId } = get();
-      if (address && chainId !== SETTLEMENT_CHAIN_ID) await get().switchChain();
-      return;
-    }
-    // Otherwise ask each wallet in turn until one connects.
-    for (const eth of list) {
-      try {
-        const accounts = (await eth.request({
-          method: "eth_requestAccounts",
-        })) as string[];
-        if (accounts?.[0]) {
-          chosen = eth;
-          await get().refresh();
-          const { address, chainId } = get();
-          if (address && chainId !== SETTLEMENT_CHAIN_ID) await get().switchChain();
-          return;
-        }
-      } catch {
-        /* declined or unavailable in this wallet — try the next */
+    if (connecting) return;
+    connecting = true;
+    try {
+      const list = candidates();
+      if (list.length === 0) {
+        set({
+          phase: "absent",
+          note: "No wallet found in this browser. Open this page in your wallet's browser, or install a wallet extension.",
+        });
+        return;
       }
+      setWalletOff(false);
+      set({ phase: "ready", note: "Check your wallet popup…" });
+      if (await pickAuthorized()) {
+        await get().refresh();
+        const { address, chainId } = get();
+        if (address && chainId !== SETTLEMENT_CHAIN_ID) await get().switchChain();
+        else set({ note: null });
+        return;
+      }
+      for (const eth of list) {
+        try {
+          const accounts = (await withTimeout(
+            eth.request({ method: "eth_requestAccounts" }), 60000,
+          )) as string[];
+          if (accounts?.[0]) {
+            chosen = eth;
+            await get().refresh();
+            const { address, chainId } = get();
+            if (address && chainId !== SETTLEMENT_CHAIN_ID) await get().switchChain();
+            else set({ note: null });
+            return;
+          }
+        } catch (e) {
+          if (isTimeout(e)) {
+            set({ note: "Your wallet didn't respond. Unlock it, then tap Connect wallet again." });
+            return;
+          }
+          /* declined in this wallet — try the next */
+        }
+      }
+      set({ note: "Wallet request declined. Nothing was connected." });
+    } finally {
+      connecting = false;
     }
-    set({ note: "Wallet request declined. Nothing was connected." });
   },
   disconnect: async () => {
     setWalletOff(true);
@@ -330,10 +371,10 @@ export const useWallet = create<WalletStore>((set, get) => ({
     const eth = provider();
     if (eth) {
       try {
-        await eth.request({
+        await withTimeout(eth.request({
           method: "wallet_revokePermissions",
           params: [{ eth_accounts: {} }],
-        });
+        }), 4000);
       } catch {
         /* some wallets cannot revoke */
       }
@@ -350,10 +391,10 @@ export const useWallet = create<WalletStore>((set, get) => ({
     const eth = provider();
     if (!eth) return;
     try {
-      await eth.request({
+      await withTimeout(eth.request({
         method: "wallet_switchEthereumChain",
         params: [{ chainId: ROBINHOOD.chainIdHex }],
-      });
+      }), 60000);
     } catch (error) {
       const code = (error as { code?: number }).code;
       if (code === 4902) {
@@ -428,12 +469,7 @@ export function WalletPill() {
   return (
     <div className="flex flex-col items-stretch gap-1 sm:items-end">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {phase === "pending" ? (
-          <span className="inline-flex min-h-11 items-center font-mono text-xs text-muted">
-            Wallet…
-          </span>
-        ) : null}
-        {phase === "absent" || (phase === "ready" && address === null) ? (
+        {phase === "pending" || phase === "absent" || (phase === "ready" && address === null) ? (
           <button type="button" className={buttonClass("primary")} onClick={() => void connect()}>
             Connect wallet
           </button>
