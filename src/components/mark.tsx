@@ -26,7 +26,7 @@ export function OuroMark({
         className,
       )}
     >
-      <img src="/cover.svg" alt="" className="absolute inset-0 h-full w-full object-contain opacity-90" />
+      <img src="/cover.svg" alt="" className="absolute inset-0 h-full w-full object-contain" />
       {tokenId ? (
         <div className="absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-black/85 to-transparent p-3 pt-8">
           <span className="font-display text-xl text-bone">#{padId(tokenId)}</span>
