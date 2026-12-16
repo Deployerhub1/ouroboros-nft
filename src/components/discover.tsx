@@ -536,7 +536,7 @@ export function Discover() {
       return {
         label: "Connect wallet",
         disabled: false,
-        action: () => void useWallet.getState().connect(),
+        action: () => useWallet.getState().openPicker(),
       };
     if (needsSwitch)
       return {

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { buttonClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -15,6 +15,24 @@ type EthereumProvider = {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
   on?: (event: string, handler: (...args: unknown[]) => void) => void;
   removeListener?: (event: string, handler: (...args: unknown[]) => void) => void;
+  providers?: EthereumProvider[];
+  isMetaMask?: boolean;
+  isOkxWallet?: boolean;
+  isOKExWallet?: boolean;
+  isRabby?: boolean;
+  isCoinbaseWallet?: boolean;
+  isPhantom?: boolean;
+  isTrust?: boolean;
+  isTrustWallet?: boolean;
+  isBraveWallet?: boolean;
+};
+
+export type WalletChoice = {
+  id: string;
+  name: string;
+  rdns?: string;
+  icon?: string;
+  provider: EthereumProvider;
 };
 
 type WalletStore = {
@@ -23,6 +41,12 @@ type WalletStore = {
   chainId: number | null;
   balanceWei: bigint | null;
   note: string | null;
+  pickerOpen: boolean;
+  availableWallets: WalletChoice[];
+  connectingWalletId: string | null;
+  openPicker: () => void;
+  closePicker: () => void;
+  connectWith: (id: string) => Promise<void>;
   connect: () => Promise<void>;
   disconnect: () => Promise<void>;
   switchChain: () => Promise<void>;
@@ -65,7 +89,7 @@ function setWalletOff(off: boolean) {
 }
 
 type AnnouncedWallet = {
-  info: { uuid: string; name: string; rdns?: string };
+  info: { uuid: string; name: string; rdns?: string; icon?: string };
   provider: EthereumProvider;
 };
 
@@ -148,6 +172,49 @@ function candidates(): EthereumProvider[] {
 
 function provider(): EthereumProvider | null {
   return candidates()[0] ?? null;
+}
+
+function legacyName(eth: EthereumProvider): string {
+  // Specific wallets first: several set isMetaMask for compatibility.
+  if (eth.isRabby) return "Rabby";
+  if (eth.isOkxWallet || eth.isOKExWallet) return "OKX Wallet";
+  if (eth.isCoinbaseWallet) return "Coinbase Wallet";
+  if (eth.isPhantom) return "Phantom";
+  if (eth.isTrust || eth.isTrustWallet) return "Trust Wallet";
+  if (eth.isBraveWallet) return "Brave Wallet";
+  if (eth.isMetaMask) return "MetaMask";
+  return "Browser wallet";
+}
+
+/** Every wallet the user can pick from, deduped by provider object. */
+function listWallets(): WalletChoice[] {
+  ensureDiscovery();
+  const list: WalletChoice[] = [];
+  const seen = new Set<EthereumProvider>();
+  const push = (choice: WalletChoice) => {
+    if (seen.has(choice.provider)) return;
+    seen.add(choice.provider);
+    attachListeners(choice.provider);
+    list.push(choice);
+  };
+  [...announced.values()]
+    .sort((a, b) => preferenceRank(a) - preferenceRank(b))
+    .forEach((w) =>
+      push({ id: w.info.uuid, name: w.info.name, rdns: w.info.rdns, icon: w.info.icon, provider: w.provider }),
+    );
+  if (typeof window !== "undefined") {
+    const w = window as unknown as {
+      ethereum?: EthereumProvider;
+      okxwallet?: EthereumProvider;
+    };
+    if (w.okxwallet) push({ id: "okxwallet", name: "OKX Wallet", provider: w.okxwallet });
+    w.ethereum?.providers?.forEach((eth, i) =>
+      push({ id: `legacy-${i}-${legacyName(eth)}`, name: legacyName(eth), provider: eth }),
+    );
+    if (w.ethereum)
+      push({ id: "legacy-ethereum", name: legacyName(w.ethereum), provider: w.ethereum });
+  }
+  return list;
 }
 
 /** Find a wallet that already has an account connected to this site. */
@@ -289,7 +356,15 @@ export const useWallet = create<WalletStore>((set, get) => ({
   chainId: null,
   balanceWei: null,
   note: null,
+  pickerOpen: false,
+  availableWallets: [],
+  connectingWalletId: null,
+  openPicker: () => {
+    set({ pickerOpen: true, availableWallets: listWallets(), note: null });
+  },
+  closePicker: () => set({ pickerOpen: false }),
   refresh: async () => {
+    set({ availableWallets: listWallets() });
     const any = provider();
     if (walletHeldOff()) {
       set({ phase: any ? "ready" : "absent", address: null, chainId: null, balanceWei: null });
@@ -318,57 +393,52 @@ export const useWallet = create<WalletStore>((set, get) => ({
       }
     }
   },
-  connect: async () => {
+  connectWith: async (id: string) => {
     if (connecting) return;
+    const choice =
+      get().availableWallets.find((w) => w.id === id) ??
+      listWallets().find((w) => w.id === id);
+    if (!choice) {
+      set({ availableWallets: listWallets(), note: "That wallet is no longer available. Pick another." });
+      return;
+    }
     connecting = true;
+    setWalletOff(false);
+    set({ phase: "ready", connectingWalletId: id, note: "Check your wallet popup…" });
     try {
-      const list = candidates();
-      if (list.length === 0) {
-        set({
-          phase: "absent",
-          note: "No wallet found in this browser. Open this page in your wallet's browser, or install a wallet extension.",
-        });
+      const accounts = (await withTimeout(
+        choice.provider.request({ method: "eth_requestAccounts" }), 60000,
+      )) as string[];
+      if (!accounts?.[0]) {
+        set({ note: "Wallet request declined. Nothing was connected." });
         return;
       }
-      setWalletOff(false);
-      set({ phase: "ready", note: "Check your wallet popup…" });
-      if (await pickAuthorized()) {
-        await get().refresh();
-        const { address, chainId } = get();
-        if (address && chainId !== SETTLEMENT_CHAIN_ID) await get().switchChain();
-        else set({ note: null });
-        return;
+      chosen = choice.provider;
+      const session = await readSession(choice.provider, accounts);
+      set({ phase: "ready", ...session, pickerOpen: false, note: null });
+      if (session.address && session.chainId !== SETTLEMENT_CHAIN_ID) {
+        await get().switchChain();
       }
-      for (const eth of list) {
-        try {
-          const accounts = (await withTimeout(
-            eth.request({ method: "eth_requestAccounts" }), 60000,
-          )) as string[];
-          if (accounts?.[0]) {
-            chosen = eth;
-            await get().refresh();
-            const { address, chainId } = get();
-            if (address && chainId !== SETTLEMENT_CHAIN_ID) await get().switchChain();
-            else set({ note: null });
-            return;
-          }
-        } catch (e) {
-          if (isTimeout(e)) {
-            set({ note: "Your wallet didn't respond. Unlock it, then tap Connect wallet again." });
-            return;
-          }
-          /* declined in this wallet — try the next */
-        }
-      }
-      set({ note: "Wallet request declined. Nothing was connected." });
+    } catch (e) {
+      set({
+        note: isTimeout(e)
+          ? "Your wallet didn't respond. Unlock it, then tap Connect again."
+          : "Wallet request declined. Nothing was connected.",
+      });
     } finally {
       connecting = false;
+      set({ connectingWalletId: null });
     }
+  },
+  // Every Connect button opens the picker so the user chooses the wallet;
+  // it never silently reuses a previously connected one.
+  connect: async () => {
+    get().openPicker();
   },
   disconnect: async () => {
     setWalletOff(true);
+    const eth = chosen ?? provider();
     chosen = null;
-    const eth = provider();
     if (eth) {
       try {
         await withTimeout(eth.request({
@@ -385,6 +455,8 @@ export const useWallet = create<WalletStore>((set, get) => ({
       chainId: null,
       balanceWei: null,
       note: null,
+      pickerOpen: false,
+      availableWallets: listWallets(),
     });
   },
   switchChain: async () => {
@@ -443,13 +515,103 @@ export function NetworkPill({ className }: { className?: string }) {
   );
 }
 
+/** Modal listing every detected wallet; user picks which one connects. */
+export function WalletPicker() {
+  const pickerOpen = useWallet((s) => s.pickerOpen);
+  const availableWallets = useWallet((s) => s.availableWallets);
+  const connectingWalletId = useWallet((s) => s.connectingWalletId);
+  const note = useWallet((s) => s.note);
+  const closePicker = useWallet((s) => s.closePicker);
+  const connectWith = useWallet((s) => s.connectWith);
+  const ref = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (pickerOpen && !dialog.open) {
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.setAttribute("open", "");
+      }
+    }
+    if (!pickerOpen && dialog.open) dialog.close();
+  }, [pickerOpen]);
+
+  if (!pickerOpen) return null;
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="wallet-picker-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        closePicker();
+      }}
+      onClick={(event) => {
+        if (event.target === ref.current) closePicker();
+      }}
+      className="m-auto w-[min(92vw,26rem)] border border-line bg-surface p-0 text-bone backdrop:bg-black/70"
+    >
+      <div className="p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="wallet-picker-title" className="font-display text-2xl text-bone">
+            Choose your wallet
+          </h2>
+          <button
+            type="button"
+            aria-label="Close"
+            className="min-h-11 px-2 font-mono text-sm text-muted hover:text-bone"
+            onClick={closePicker}
+          >
+            ✕
+          </button>
+        </div>
+        {availableWallets.length === 0 ? (
+          <p className="mt-4 text-sm text-muted">
+            No wallet found in this browser. Open this page in your wallet's
+            browser, or install a wallet extension.
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-line border border-line">
+            {availableWallets.map((wallet) => (
+              <li key={wallet.id}>
+                <button
+                  type="button"
+                  disabled={connectingWalletId !== null}
+                  onClick={() => void connectWith(wallet.id)}
+                  className="flex min-h-14 w-full items-center gap-3 px-4 text-left transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {wallet.icon ? (
+                    <img src={wallet.icon} alt="" className="h-7 w-7 shrink-0" />
+                  ) : (
+                    <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-gold" />
+                  )}
+                  <span className="flex-1 text-sm font-medium text-bone">{wallet.name}</span>
+                  <span className="font-mono text-xs uppercase tracking-widest text-gold">
+                    {connectingWalletId === wallet.id ? "Waiting…" : "Connect"}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {note ? (
+          <p role="status" className="mt-4 text-sm text-gold">
+            {note}
+          </p>
+        ) : null}
+      </div>
+    </dialog>
+  );
+}
+
 export function WalletPill() {
   const phase = useWallet((s) => s.phase);
   const address = useWallet((s) => s.address);
   const chainId = useWallet((s) => s.chainId);
   const balanceWei = useWallet((s) => s.balanceWei);
   const note = useWallet((s) => s.note);
-  const connect = useWallet((s) => s.connect);
+  const openPicker = useWallet((s) => s.openPicker);
   const disconnect = useWallet((s) => s.disconnect);
   const switchChain = useWallet((s) => s.switchChain);
   const refresh = useWallet((s) => s.refresh);
@@ -470,7 +632,7 @@ export function WalletPill() {
     <div className="flex flex-col items-stretch gap-1 sm:items-end">
       <div className="flex flex-wrap items-center justify-end gap-2">
         {phase === "pending" || phase === "absent" || (phase === "ready" && address === null) ? (
-          <button type="button" className={buttonClass("primary")} onClick={() => void connect()}>
+          <button type="button" className={buttonClass("primary")} onClick={openPicker}>
             Connect wallet
           </button>
         ) : null}
@@ -503,6 +665,7 @@ export function WalletPill() {
           {note}
         </p>
       ) : null}
+      <WalletPicker />
     </div>
   );
 }
