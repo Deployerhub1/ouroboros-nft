@@ -67,11 +67,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <main id="main">{children}</main>
       <footer className="mx-auto max-w-6xl border-t border-line px-4 py-10">
         <p className="max-w-2xl text-sm text-muted">
-          10,000 seals on Robinhood Chain. Your browser searches for a proof; the first confirmed
-          mint keeps the seal. The first 20 seals are free, then the mint price rises by 1 cent
-          every 20 seals. 40% of each price stays in The Loop for that group of 500 and is voted to
-          one recipient — it is not paid to holders. Holding a seal pays you nothing. There is no
-          token.
+          10,000 seals, each found by proof-of-work and sealed until mint-out. 40% of every mint
+          pools into The Loop, voted by minters to one recipient per 500 seals.
         </p>
         <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-muted">
           {CONTRACT_ADDRESS ? (

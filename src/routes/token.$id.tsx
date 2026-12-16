@@ -142,8 +142,8 @@ function SealDetail({ tokenId }: { tokenId: number }) {
           <Fact label="Minted" value={formatDateTime(discovery.claimedAt)} />
         </dl>
         <p className="mt-3 text-sm text-muted">
-          Selling this seal moves the owner, not the original minter and not the voting share.
-          Holding it pays nothing.
+          The seal is yours to keep or sell — its discoverer and voting share stay recorded to
+          the original minter forever.
         </p>
 
         <div className="mt-5 flex flex-wrap gap-3">

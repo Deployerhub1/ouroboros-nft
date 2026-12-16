@@ -263,8 +263,8 @@ function Collection() {
       ) : null}
 
       <p className="mt-8 text-sm text-muted">
-        Supply is capped at {MAX_SUPPLY.toLocaleString("en-US")} by the contract. There is no
-        owner mint and no token.{" "}
+        {MAX_SUPPLY.toLocaleString("en-US")} seals, hard-capped by the contract — every one
+        found, none pre-minted.{" "}
         <Link to="/codex" className={cn("text-mist underline underline-offset-4")}>
           How it works
         </Link>

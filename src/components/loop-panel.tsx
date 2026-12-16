@@ -55,9 +55,9 @@ export function LoopIntro({ children }: { children?: ReactNode }) {
       </div>
       <h1 className="mt-3 font-display text-4xl text-bone sm:text-5xl">The Loop</h1>
       <p className="mt-3 max-w-2xl text-muted">
-        40% of every mint price stays in the contract, grouped by 500 seals. Original minters who
-        paid vote on one recipient for the whole balance. It is never paid to holders, voters, or
-        the team. Holding a seal pays you nothing.
+        40% of every mint price pools here, grouped by 500 seals. When a group fills, its
+        original minters propose and vote one recipient to receive the whole balance — funding
+        chosen by the people who minted it.
       </p>
       {children}
       <details className="mt-10 border border-line bg-surface p-5">
@@ -86,7 +86,7 @@ export function LoopIntro({ children }: { children?: ReactNode }) {
             with the most share wins, but only if over half of all share took part, from at least
             3 minters. A tie or low turnout rolls the money into a later loop. Once the wait ends,
             the keeper releases the payment to the winner automatically — anyone can also trigger
-            it, and the caller receives nothing. “Paid” is shown only after the money actually
+            it. “Paid” is shown only after the money actually
             moves.
           </li>
         </ol>

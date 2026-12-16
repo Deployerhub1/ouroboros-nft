@@ -30,9 +30,9 @@ function HowItWorksPage() {
         <h1 className="mt-3 font-display text-4xl text-bone sm:text-5xl">How it works</h1>
         <p className="mt-4 text-lg text-muted">
           Ouroboros is a {MAX_SUPPLY.toLocaleString("en-US")}-seal collection on{" "}
-          {ROBINHOOD.chainName}. You do not pick a picture. Your browser searches for a proof, your
-          wallet sends that proof as a transaction, and the contract checks the math. Holding a
-          seal does not pay you. There is no token.
+          {ROBINHOOD.chainName}. You do not pick a picture — you find it. Your browser cracks a
+          proof-of-work puzzle, your wallet sends the proof, and the contract verifies the math
+          and records you as that seal's discoverer forever.
         </p>
 
         <Section title="The three steps">
@@ -54,9 +54,7 @@ function HowItWorksPage() {
             </li>
           </ol>
           <p className="mt-3 border-l-2 border-gold pl-3">
-            This is a race. Anyone can find a valid proof for the same seal. Only the first
-            confirmed mint keeps it — and a proof visible in a pending transaction can be copied
-            by someone faster. Mint promptly and don't share your proof before it confirms.
+            It's a race: the first confirmed mint keeps the seal. Found a proof? Mint promptly.
           </p>
         </Section>
 
@@ -86,7 +84,7 @@ function HowItWorksPage() {
             recipient must accept), 5 days to vote with your whole share or abstain, then a 2-day
             wait before anyone can release the payment. Winning needs over half of all share
             taking part, from at least 3 minters; the proposal with the most share wins. A tie or
-            low turnout rolls the money into a later loop — never to the team, voters, or holders.
+            low turnout rolls the money into a later loop, where minters vote again.
             Selling your seal does not move your share. Free mints have no share.{" "}
             <Link to="/loop" className="text-mist underline underline-offset-4">
               See The Loop
@@ -108,10 +106,6 @@ function HowItWorksPage() {
           <Faq q="Can someone steal my seal?">
             If they confirm a valid mint first, yes — that's the race. Don't publish your proof
             before confirming.
-          </Faq>
-          <Faq q="Do I earn anything for holding?">
-            No. No token, no payout, no yield. 40% of mint prices fund The Loop's vote, paid to one
-            chosen recipient — not to holders.
           </Faq>
           <Faq q="I sold my seal. Do I still vote?">
             Your voting share stays with you, the original minter. The buyer gets the seal, not
@@ -164,9 +158,8 @@ function HowItWorksPage() {
               in ETH, at the price shown before you sign.
             </p>
             <p>
-              Of every mint price, 40% stays in The Loop for original minters to vote on, and
-              60% goes to the treasury. Nothing is added on top, and holding a seal
-              pays nothing.
+              Of every mint price, 40% pools into The Loop for original minters to vote to one
+              recipient, and 60% goes to the treasury. Nothing is added on top.
             </p>
             <p>
               Treasury:{" "}

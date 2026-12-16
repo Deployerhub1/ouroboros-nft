@@ -565,9 +565,11 @@ export function Discover() {
             </span>
           </h1>
           <p className="mt-4 max-w-xl text-lg text-muted">
-            Your browser searches for a mathematical proof. Find one, and you can mint the next
-            seal before anyone else does. The artwork stays covered until all 10,000 seals have minted.
-            Holding a seal pays you nothing — there is no token and no reward.
+            10,000 seals. None of them exist until someone finds them. Your browser runs a
+            proof-of-work search — crack the puzzle and the next seal is yours to mint, recorded
+            to you forever. Every seal stays sealed until the last one mints, then all 10,000
+            reveal at once. And 40% of every mint pools into The Loop, where minters vote it to
+            one recipient. The first 20 seals are free.
           </p>
           {!IS_MAINNET ? (
             <p className="mt-3 max-w-xl text-sm text-gold">
