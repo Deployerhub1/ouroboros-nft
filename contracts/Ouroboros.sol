@@ -85,6 +85,9 @@ contract Ouroboros is ERC721, ReentrancyGuard {
     mapping(uint256 => address) public discovererOf;
     mapping(uint256 => uint8) public difficultyOf;
     mapping(address => uint256) public claimable;
+    /// @notice Bitmask of loops whose payout sits in an account's claimable,
+    ///         so withdrawClaim can clear their claimablePending flags.
+    mapping(address => uint256) internal _claimableLoops;
     /// @notice Sum of all outstanding `claimable` credits. Invariant:
     ///         address(this).balance >= loopVault + totalClaimable
     ///         (forced ETH can only add surplus).
@@ -212,7 +215,7 @@ contract Ouroboros is ERC721, ReentrancyGuard {
         // Treasury == this contract would trap the dev share: push payments
         // to self hit receive() and the claimable credit could never be
         // withdrawn (the contract cannot call itself).
-        if (treasury_ == address(this)) revert ZeroAddress();
+        if (treasury_ == address(this) || treasury_ == priceFeed_) revert ZeroAddress();
         treasury = treasury_;
         priceFeed = AggregatorV3Interface(priceFeed_);
         challenge = _challengeFor(1, bytes32(0), 0, 0);
@@ -225,10 +228,6 @@ contract Ouroboros is ERC721, ReentrancyGuard {
     /// @notice Plain ETH is never credited to a loop; refuse it outright.
     receive() external payable {
         revert DirectPayment();
-    }
-
-    function governed() external pure returns (bool) {
-        return true;
     }
 
     function head()
@@ -396,6 +395,13 @@ contract Ouroboros is ERC721, ReentrancyGuard {
         if (amount == 0) revert NothingToClaim();
         claimable[msg.sender] = 0;
         totalClaimable -= amount;
+        uint256 mask = _claimableLoops[msg.sender];
+        if (mask != 0) {
+            _claimableLoops[msg.sender] = 0;
+            for (uint256 n = 1; n <= LOOP_COUNT; n++) {
+                if (mask & (uint256(1) << n) != 0) _loops[n].claimablePending = false;
+            }
+        }
         (bool ok,) = msg.sender.call{value: amount}("");
         if (!ok) revert PayFailed();
         emit ClaimWithdrawn(msg.sender, amount);
@@ -615,13 +621,14 @@ contract Ouroboros is ERC721, ReentrancyGuard {
         // Assume claimable until the push proves otherwise, so state read
         // during the winner's callback never claims "paid" early.
         loop.claimablePending = true;
-        (bool ok,) = to.call{value: amount}("");
+        (bool ok,) = to.call{value: amount, gas: PUSH_GAS}("");
         if (ok) {
             loop.claimablePending = false;
             emit LoopReleased(loopId, to, amount, msg.sender, block.number);
         } else {
             // Not paid yet: credit the pull balance. UI must not say "Paid"
             // until the winner withdraws (claimable + LoopClaimable event).
+            _claimableLoops[to] |= uint256(1) << loopId;
             _creditClaimable(to, amount);
             emit LoopClaimable(loopId, to, amount);
         }
@@ -629,6 +636,23 @@ contract Ouroboros is ERC721, ReentrancyGuard {
 
     function _tally(uint256 loopId) internal {
         Loop storage loop = _loops[loopId];
+        if (loopId == LOOP_COUNT) {
+            // M-1: Loop 20 must not lock/release while an earlier loop can
+            // still fail and roll — that balance would strand with nowhere
+            // to go. Earlier loops in proposal/voting block the tally
+            // (anyone can advance them; windows are anchored, so this only
+            // delays Loop 20). Timelock/released/rolled loops can never
+            // roll again. Any already-stranded wei is absorbed into
+            // Loop 20's balance so the winner (or retry) receives it.
+            for (uint256 n = 1; n < LOOP_COUNT; n++) {
+                uint8 phase = _loops[n].phase;
+                if (phase == PROPOSAL || phase == VOTING) revert TooEarly();
+            }
+            if (stranded != 0) {
+                loop.balance += stranded;
+                stranded = 0;
+            }
+        }
         uint256 count = loop.proposalCount;
         uint16 round = loop.round;
         uint256 best = 0;
@@ -754,11 +778,17 @@ contract Ouroboros is ERC721, ReentrancyGuard {
 
     function _challengeFor(uint256 tokenId, bytes32 parentDna, uint64 parentNonce, uint16 parentGeneration)
         internal
-        pure
+        view
         returns (bytes32)
     {
         if (tokenId == 1) {
-            return keccak256(abi.encodePacked(bytes1(0x01), keccak256("OUROBOROS/v1/genesis"), uint256(1)));
+            // Domain-separated genesis: chain + this deployment, so proofs
+            // from testnet rehearsals or other deployments never replay.
+            return keccak256(
+                abi.encodePacked(
+                    bytes1(0x01), block.chainid, address(this), keccak256("OUROBOROS/v1/genesis"), uint256(1)
+                )
+            );
         }
         return keccak256(
             abi.encodePacked(bytes1(0x01), parentDna, parentNonce, uint16(tokenId - 1), parentGeneration)
@@ -831,7 +861,7 @@ contract Ouroboros is ERC721, ReentrancyGuard {
         string memory chapter = Strings.toString(generationOf(tokenId));
         string memory difficulty = string.concat(Strings.toString(difficultyOf[tokenId]), " bits");
         if (!isRevealed) {
-            image = _seal("#141210", "#f3efe6", "#1f8a70", 240, 90, 10);
+            image = _covered();
             attributes = string.concat(
                 _attr("Chapter", chapter),
                 ",",
@@ -862,11 +892,37 @@ contract Ouroboros is ERC721, ReentrancyGuard {
         string memory json = string.concat(
             '{"name":"Ouroboros #',
             Strings.toString(tokenId),
-            '","description":"Self-proving seal. Artwork stays covered until all 10,000 seals have minted, then the collection reveals. Holding a seal pays nothing. There is no token.",',
+            '","description":"Self-proving seal, covered until all 10,000 seals have minted. Holding a seal pays nothing; no token.",',
             '"attributes":[',
             attributes,
             '],"image":"data:image/svg+xml;base64,',
             Base64.encode(bytes(image)),
+            '"}'
+        );
+        return string.concat("data:application/json;base64,", Base64.encode(bytes(json)));
+    }
+
+    /// @notice ERC-2981 royalties: 5% of every secondary sale to the
+    ///         treasury. Immutable; marketplaces may or may not honour it.
+    function royaltyInfo(uint256, uint256 salePrice) external view returns (address, uint256) {
+        return (treasury, salePrice / 20); // 5%; division first, never overflows
+    }
+
+    function supportsInterface(bytes4 interfaceId) public view override returns (bool) {
+        return interfaceId == 0x2a55205a || super.supportsInterface(interfaceId); // ERC-2981
+    }
+
+    /// @notice Collection-level metadata for marketplaces (OpenSea etc.).
+    function contractURI() external view returns (string memory) {
+        string memory image = _covered();
+        string memory json = string.concat(
+            '{"name":"Ouroboros",',
+            '"description":"10,000 self-proving seals: find the seal, then mint it. Artwork covered until all 10,000 have minted, then all reveal. Holding pays nothing; no token.",',
+            '"image":"data:image/svg+xml;base64,',
+            Base64.encode(bytes(image)),
+            '","external_link":"https://ouroborosnft.xyz",',
+            '"seller_fee_basis_points":500,"fee_recipient":"',
+            Strings.toHexString(treasury),
             '"}'
         );
         return string.concat("data:application/json;base64,", Base64.encode(bytes(json)));
@@ -950,6 +1006,24 @@ contract Ouroboros is ERC721, ReentrancyGuard {
         if (slot == 14) return 134;
         if (slot == 15) return 101;
         return 90;
+    }
+
+    /// @notice Covered emblem, matching public/cover.svg on the site:
+    ///         flat warm black, double hairline frame, bold gold ring with
+    ///         a gap at the top, bone diamond head with a mint eye, and a
+    ///         hairline tick circle around an empty centre. No text.
+    function _covered() internal pure returns (string memory) {
+        return
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480">'
+            '<rect width="480" height="480" fill="#12100c"/>'
+            '<rect x="16" y="16" width="448" height="448" fill="none" stroke="#3d372c"/>'
+            '<rect x="22" y="22" width="436" height="436" fill="none" stroke="#3d372c" stroke-opacity=".6"/>'
+            '<circle cx="240" cy="240" r="155" fill="none" stroke="#c9a45c" stroke-opacity=".45" stroke-width="7" stroke-dasharray="2 14.2"/>'
+            '<circle cx="240" cy="240" r="145" fill="none" stroke="#ece5d8" stroke-opacity=".16"/>'
+            '<circle cx="240" cy="240" r="91" fill="none" stroke="#ece5d8" stroke-opacity=".25"/>'
+            '<path d="M195 130A119 119 0 1 0 285 130" fill="none" stroke="#c9a45c" stroke-width="16"/>'
+            '<polygon points="285,111 298,130 285,149 272,130" fill="#ece5d8"/>'
+            '<circle cx="285" cy="130" r="2.6" fill="#7fd1ae"/></svg>';
     }
 
     function _seal(string memory bg, string memory ink, string memory accent, uint256 hx, uint256 hy, uint256 stroke)

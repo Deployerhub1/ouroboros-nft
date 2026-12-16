@@ -420,7 +420,11 @@ async function upsertSeals(
     const claimedAt = await blockTimestampMs(config, seal.blockNumber, tsCache);
     const challenge: Hex =
       seal.tokenId === 1
-        ? challengeFor({ tokenId: 1 })
+        ? challengeFor({
+            tokenId: 1,
+            chainId: config.chainId,
+            contractAddress: contract as Hex,
+          })
         : parent
           ? challengeFor({
               tokenId: seal.tokenId,
@@ -680,7 +684,11 @@ async function readSnapshot(sql: Sql, config: ServerConfig): Promise<ChamberSnap
     challenge:
       cacheMatches && coil && isBytes32(coil.challenge)
         ? (coil.challenge as Hex)
-        : challengeFor({ tokenId: 1 }),
+        : challengeFor({
+            tokenId: 1,
+            chainId: config.chainId,
+            contractAddress: config.contract as Hex,
+          }),
     anchorMotes: cacheMatches && coil ? Number(coil.anchor_motes) : OPENING_MOTES,
     lastMintMs: cacheMatches && coil ? Number(coil.last_mint_ms) : 0,
     minted,

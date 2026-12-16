@@ -5,7 +5,8 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
  *
  * Ethereum keccak256 (not NIST SHA3). Same bytes as Solidity abi.encodePacked.
  *
- * Challenge C(1) = H(0x01 ‖ GENESIS_SEED ‖ uint256(1))
+ * Challenge C(1) = H(0x01 ‖ uint256(chainId) ‖ contract ‖ GENESIS_SEED ‖ uint256(1))
+ *   (domain-separated per chain/deployment; solver reads it from head())
  * Challenge C(n) = H(0x01 ‖ dnaₙ₋₁ ‖ nonceₙ₋₁ ‖ uint16(n−1) ‖ generationₙ₋₁)
  *
  * Embryo E = H(0x02 ‖ C ‖ uint256(id) ‖ uint16(generation) ‖ uint64(nonce))
@@ -147,12 +148,20 @@ export function challengeFor(args: {
   parentDna?: Hex;
   parentNonce?: bigint;
   parentGeneration?: number;
+  /** Genesis domain separation; required to match a real deployment. */
+  chainId?: number;
+  contractAddress?: Hex;
 }): Hex {
   if (args.tokenId === 1) {
-    const pre = new Uint8Array(65);
+    const pre = new Uint8Array(117);
     pre[0] = DOMAIN.challenge;
-    pre.set(GENESIS_SEED, 1);
-    writeU256(pre, 33, 1n);
+    writeU256(pre, 1, BigInt(args.chainId ?? 0));
+    if (args.contractAddress) {
+      if (!isAddress(args.contractAddress)) throw new Error("Contract address is not 20 bytes");
+      pre.set(hexToBytes(args.contractAddress), 33);
+    }
+    pre.set(GENESIS_SEED, 53);
+    writeU256(pre, 85, 1n);
     return bytesToHex(keccak_256(pre));
   }
   assertTokenId(args.tokenId);
@@ -307,6 +316,8 @@ export function verifyLink(args: {
   echo: Hex;
   extraZeros: number;
   parent: { dna: Hex; nonce: bigint; generation: number } | null;
+  chainId?: number;
+  contractAddress?: Hex;
 }): VerifyResult {
   if (!Number.isInteger(args.tokenId) || args.tokenId < 1 || args.tokenId > MAX_SUPPLY) {
     return { ok: false, reason: "Token id is outside 1..10000." };
@@ -321,7 +332,7 @@ export function verifyLink(args: {
   try {
     expectedChallenge =
       args.tokenId === 1
-        ? challengeFor({ tokenId: 1 })
+        ? challengeFor({ tokenId: 1, chainId: args.chainId, contractAddress: args.contractAddress })
         : challengeFor({
             tokenId: args.tokenId,
             parentDna: args.parent!.dna,

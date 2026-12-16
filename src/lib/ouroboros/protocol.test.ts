@@ -58,6 +58,22 @@ test("leading-zero binary count matches the byte scan", () => {
   }
 });
 
+test("genesis is domain-separated by chain and contract (M-3 parity)", () => {
+  const addr = "0x00000000000000000000000000000000000000aa" as const;
+  const main = challengeFor({ tokenId: 1, chainId: 4663, contractAddress: addr });
+  assert.notEqual(main, challengeFor({ tokenId: 1, chainId: 46630, contractAddress: addr }));
+  assert.notEqual(
+    main,
+    challengeFor({
+      tokenId: 1,
+      chainId: 4663,
+      contractAddress: "0x00000000000000000000000000000000000000bb",
+    }),
+  );
+  assert.notEqual(main, challengeFor({ tokenId: 1 }));
+  assert.equal(challengeFor({ tokenId: 1, chainId: 4663, contractAddress: addr }), main);
+});
+
 test("genesis challenge is stable and token 2 depends on token 1", () => {
   const first = challengeFor({ tokenId: 1 });
   assert.equal(challengeFor({ tokenId: 1 }), first);

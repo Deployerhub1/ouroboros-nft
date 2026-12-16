@@ -52,7 +52,6 @@ const SELECTORS = {
   TOKEN_URI_SELECTOR: "tokenURI(uint256)",
   OWNER_OF_SELECTOR: "ownerOf(uint256)",
   DISCOVERER_OF_SELECTOR: "discovererOf(uint256)",
-  GOVERNED_SELECTOR: "governed()",
 };
 
 const TOPICS = {

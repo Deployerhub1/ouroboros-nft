@@ -180,10 +180,13 @@ async function proposeAndAccept(contract, proposer, recipientSigner, loopId = 1,
 test("genesis challenge, production 16-bit mint, challenge moves", async () => {
   const { contract, signers } = await deploy({ harness: false });
   const genesisSeed = keccak_256(new TextEncoder().encode("OUROBOROS/v1/genesis"));
-  const pre = new Uint8Array(65);
+  // M-3: genesis is domain-separated by chainId + contract address.
+  const pre = new Uint8Array(117);
   pre[0] = 0x01;
-  pre.set(genesisSeed, 1);
-  writeU256(pre, 33, 1n);
+  writeU256(pre, 1, 31337n); // hardhat chain id
+  pre.set(hexToBytes(await contract.getAddress()), 33);
+  pre.set(genesisSeed, 53);
+  writeU256(pre, 85, 1n);
   const expected = bytesToHex(keccak_256(pre));
   const [nextId, challenge, anchor, lastMintAt, minted] = await contract.head();
   assert.equal(Number(nextId), 1);
@@ -218,6 +221,11 @@ test("constructor rejects zero addresses; plain ETH refused", async () => {
   const zero = "0x0000000000000000000000000000000000000000";
   await expectRevert(factory.deploy(zero, await feed.getAddress()), "ZeroAddress");
   await expectRevert(factory.deploy(await signers[0].getAddress(), zero), "ZeroAddress");
+  // treasury == priceFeed would trap the 60% share in the feed contract
+  await expectRevert(
+    factory.deploy(await feed.getAddress(), await feed.getAddress()),
+    "ZeroAddress",
+  );
   await expectRevert(
     signers[0].sendTransaction({ to: await contract.getAddress(), value: 1n }),
     "DirectPayment",
@@ -808,6 +816,8 @@ test("winner rejecting ETH becomes claimable, not paid, then withdraws", async (
     contract.interface.encodeFunctionData("withdrawClaim"),
   );
   assert.equal(await contract.claimable(await mock.getAddress()), 0n);
+  // L-4: flag clears once the winner actually withdraws
+  assert.equal(loopField(await contract.loopOf(1), L.claimablePending), 0n);
   const bal = await provider.request({
     method: "eth_getBalance",
     params: [await mock.getAddress(), "latest"],
@@ -842,4 +852,120 @@ test("Loop 20 opening absorbs stranded; supply cap enforced", async () => {
   assert.equal(loopField(loop, L.balance), ETH + loopWei);
   assert.equal(await contract.stranded(), 0n);
   await expectRevert(contract.connect(signers[0]).mint(0), "SoldOut");
+});
+
+test("ERC-2981 royalty: 5% to treasury, interface, contractURI", async () => {
+  const { contract, treasuryAddr } = await deploy();
+  const [receiver, amount] = await contract.royaltyInfo(1, ETH);
+  assert.equal(receiver.toLowerCase(), treasuryAddr.toLowerCase());
+  assert.equal(amount, ETH / 20n); // 5%
+  const [, zeroAmount] = await contract.royaltyInfo(9999, 0);
+  assert.equal(zeroAmount, 0n);
+  const [, oddAmount] = await contract.royaltyInfo(42, 19999n);
+  assert.equal(oddAmount, 999n); // floor(19999 / 20)
+  // L-5: extreme salePrice must not overflow/revert
+  const max = 2n ** 256n - 1n;
+  const [, maxAmount] = await contract.royaltyInfo(1, max);
+  assert.equal(maxAmount, max / 20n);
+  assert.equal(await contract.supportsInterface("0x2a55205a"), true); // ERC-2981
+  assert.equal(await contract.supportsInterface("0x80ac58cd"), true); // ERC-721
+  const uri = await contract.contractURI();
+  assert.ok(uri.startsWith("data:application/json;base64,"));
+  const meta = JSON.parse(Buffer.from(uri.split(",")[1], "base64").toString("utf8"));
+  assert.equal(meta.name, "Ouroboros");
+  assert.equal(meta.seller_fee_basis_points, 500);
+  assert.equal(meta.fee_recipient.toLowerCase(), treasuryAddr.toLowerCase());
+  assert.equal(meta.external_link, "https://ouroborosnft.xyz");
+  assert.ok(meta.image.startsWith("data:image/svg+xml;base64,"));
+  assert.ok(meta.description.includes("covered until all 10,000"));
+});
+
+// ------------------------------------------------------------ audit fixes
+test("M-3: two deployments have different genesis; proof does not replay", async () => {
+  const a = await deploy();
+  // second deployment on the SAME chain (different address)
+  const factory = await a.ethers.getContractFactory("OuroborosTestHarness");
+  const contractB = await factory.deploy(a.treasuryAddr, await a.feed.getAddress());
+  const b = { ...a, contract: contractB };
+  const [, challengeA] = await a.contract.head();
+  const [, challengeB] = await b.contract.head();
+  assert.notEqual(challengeA, challengeB);
+  const found = search(challengeA, 1, 1); // harness is 1-bit
+  await a.contract.connect(a.signers[0]).mint(found.nonce);
+  assert.equal(await a.contract.ownerOf(1), await a.signers[0].getAddress());
+  // same nonce on the other deployment: only valid if it also clears there
+  if (derive(challengeB, 1, 1, found.nonce).zeros < 1) {
+    await expectRevert(b.contract.connect(b.signers[0]).mint(found.nonce), "InvalidProof");
+  }
+});
+
+test("M-1: Loop 20 tally waits for earlier loops, then absorbs stranded into payout", async () => {
+  const ctx = await deploy();
+  const { contract, signers, provider } = ctx;
+  const t = await now(provider);
+  await seedLoopWithWeights(ctx, {
+    loopId: 20,
+    balance: 2n * ETH,
+    weights: [40n, 30n, 30n],
+    openedAt: t,
+  });
+  const pid = await proposeAndAccept(contract, signers[0], signers[9], 20, "Final");
+  await contract.deposit({ value: ETH });
+  await contract.seedLoop(19, ETH, 100n, t, 1); // will fail, no votes
+  await increaseTime(provider, 3 * DAY + 1);
+  await contract.connect(signers[0]).vote(20, pid);
+  await contract.connect(signers[1]).vote(20, pid);
+  await contract.connect(signers[2]).vote(20, 0);
+  await increaseTime(provider, 5 * DAY);
+  // Loop 19 unresolved -> Loop 20 cannot lock yet
+  await expectRevert(contract.advance(20), "TooEarly");
+  await contract.advance(19); // fails -> stranded (Loop 20 past proposal window)
+  assert.equal(await contract.stranded(), ETH);
+  await contract.advance(20); // now locks, absorbing stranded
+  const loop = await contract.loopOf(20);
+  assert.equal(loopField(loop, L.phase), 3n);
+  assert.equal(loopField(loop, L.payout), 3n * ETH);
+  assert.equal(await contract.stranded(), 0n);
+  await increaseTime(provider, 2 * DAY + 1);
+  const before = BigInt(
+    await provider.request({ method: "eth_getBalance", params: [await signers[9].getAddress(), "latest"] }),
+  );
+  await contract.releaseLoop(20);
+  const after = BigInt(
+    await provider.request({ method: "eth_getBalance", params: [await signers[9].getAddress(), "latest"] }),
+  );
+  assert.equal(after - before, 3n * ETH); // stranded paid out, not locked
+});
+
+test("M-2: gas-burning winner cannot grief releaseLoop; falls back to claimable", async () => {
+  const ctx = await deploy();
+  const { ethers, contract, signers, provider } = ctx;
+  const mock = await (await ethers.getContractFactory("GasGriefReceiver")).deploy();
+  const t = await now(provider);
+  await seedLoopWithWeights(ctx, { weights: [40n, 30n, 30n], openedAt: t });
+  await contract.connect(signers[0]).propose(1, await mock.getAddress(), 3, "To burner", "desc", "");
+  await mock.execute(
+    await contract.getAddress(),
+    contract.interface.encodeFunctionData("acceptProposal", [1, 1]),
+  );
+  await increaseTime(provider, 3 * DAY + 1);
+  await contract.connect(signers[0]).vote(1, 1);
+  await contract.connect(signers[1]).vote(1, 1);
+  await contract.connect(signers[2]).vote(1, 0);
+  await increaseTime(provider, 5 * DAY);
+  await contract.advance(1);
+  await increaseTime(provider, 2 * DAY + 1);
+  // modest gas limit: previously reverted / needed ~8M
+  const tx = await contract.connect(signers[11]).releaseLoop(1, { gasLimit: 600_000 });
+  const receipt = await tx.wait();
+  assert.ok(receipt.gasUsed < 500_000n, `gasUsed ${receipt.gasUsed}`);
+  assert.equal(await contract.claimable(await mock.getAddress()), ETH);
+  assert.equal(loopField(await contract.loopOf(1), L.claimablePending), 1n);
+  await mock.setBurn(false);
+  await mock.execute(
+    await contract.getAddress(),
+    contract.interface.encodeFunctionData("withdrawClaim"),
+  );
+  assert.equal(await contract.claimable(await mock.getAddress()), 0n);
+  assert.equal(loopField(await contract.loopOf(1), L.claimablePending), 0n);
 });
