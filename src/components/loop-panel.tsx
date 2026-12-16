@@ -84,8 +84,9 @@ export function LoopIntro({ children }: { children?: ReactNode }) {
           <li>
             <strong className="text-bone">4 · Payment (after a 2-day wait).</strong> The proposal
             with the most share wins, but only if over half of all share took part, from at least
-            3 minters. A tie or low turnout rolls the money into a later loop. Anyone can trigger
-            the payment; they receive nothing. “Paid” is shown only after the money actually
+            3 minters. A tie or low turnout rolls the money into a later loop. Once the wait ends,
+            the keeper releases the payment to the winner automatically — anyone can also trigger
+            it, and the caller receives nothing. “Paid” is shown only after the money actually
             moves.
           </li>
         </ol>
@@ -338,7 +339,7 @@ function LoopBody({
             ? "You can vote or abstain with your full share."
             : "Voting is open for original minters who paid in this loop."
           : loop.phase === 3
-            ? "A winner is locked. Anyone can release the payment after the wait."
+            ? "A winner is locked. The keeper releases the payment automatically after the 2-day wait — anyone can also trigger it."
             : paid
               ? "This loop has paid its recipient."
               : loop.claimablePending
@@ -486,6 +487,32 @@ function LoopBody({
           </span>
         ) : null}
       </h3>
+      {loop.phase === 0 ? (
+        <div className="mt-4 border border-line bg-ink p-4">
+          <p className="text-sm text-bone">
+            Proposals open when seal {bounds.end.toLocaleString("en-US")} mints — the last seal in
+            this loop. Until then this loop is only collecting.
+          </p>
+          <ProposalGuide />
+          <button type="button" className={cn(buttonClass("ghost"), "mt-4")} disabled>
+            Proposals not open yet
+          </button>
+        </div>
+      ) : null}
+      {loop.phase === 1 && !(canAct && voter && !voter.proposed) ? (
+        <div className="mt-4 border border-line bg-ink p-4">
+          <p className="text-sm text-bone">
+            {!address
+              ? "Proposals are open. Connect the wallet you originally minted with in this loop to submit one."
+              : voter === "loading"
+                ? "Proposals are open. Reading this wallet's voting share…"
+                : voterWeight === 0n
+                  ? "Proposals are open, but this wallet has no voting share in this loop, so it cannot propose. Only original minters who paid a mint price here can."
+                  : "Proposals are open for original minters who paid in this loop."}
+          </p>
+          <ProposalGuide />
+        </div>
+      ) : null}
       {proposals === "loading" ? <p className="mt-3 text-muted">Reading proposals…</p> : null}
       {proposals === null ? (
         <p className="mt-3 text-gold">Proposals could not be read just now. Try again shortly.</p>
@@ -644,7 +671,8 @@ function LoopBody({
       </div>
       {loop.phase === 3 && !inWindow ? (
         <p className="mt-2 text-sm text-muted">
-          Anyone can send this. The caller does not receive the funds.
+          The keeper sends this automatically after the wait; anyone can also trigger it. The
+          caller does not receive the funds.
         </p>
       ) : null}
 
@@ -717,6 +745,44 @@ function LoopBody({
         ) : null}
       </ConfirmDialog>
     </section>
+  );
+}
+
+/** Plain-words guide shown before proposals open and to wallets that can't propose yet. */
+function ProposalGuide() {
+  return (
+    <div className="mt-3 text-sm text-muted">
+      <p>
+        Who can propose: original minters who paid a mint price in this loop. Each gets{" "}
+        <strong className="text-bone">one proposal</strong> for the whole loop balance, and the
+        recipient must accept it on-chain before voting — if they never accept, that proposal
+        can't be replaced. Free mints and second-hand seals carry no share.
+      </p>
+      <p className="mt-2">The proposal form will ask for:</p>
+      <ul className="mt-1 list-disc space-y-1 pl-5">
+        <li>
+          <strong className="text-bone">Title</strong> — what this loop should fund
+        </li>
+        <li>
+          <strong className="text-bone">Category</strong> — artist, builder, researcher,
+          experiment, infrastructure, or unusual
+        </li>
+        <li>
+          <strong className="text-bone">Recipient address</strong> — the wallet that would receive
+          the whole balance and must accept first
+        </li>
+        <li>
+          <strong className="text-bone">Statement</strong> — what the recipient will do with it
+        </li>
+        <li>
+          <strong className="text-bone">Link</strong> (optional) — a page with more detail
+        </li>
+      </ul>
+      <p className="mt-2">
+        Proposals run for 3 days, then voting for 5 days, then a 2-day wait before the keeper
+        releases the payment automatically.
+      </p>
+    </div>
   );
 }
 
