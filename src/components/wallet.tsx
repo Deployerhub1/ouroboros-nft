@@ -60,6 +60,7 @@ const announced = new Map<string, AnnouncedWallet>();
 const listened = new Set<EthereumProvider>();
 let chosen: EthereumProvider | null = null;
 let discoveryStarted = false;
+let discoveryDispatched = false;
 let onProviderChange: () => void = () => {};
 
 function attachListeners(eth: EthereumProvider) {
@@ -77,12 +78,18 @@ function ensureDiscovery() {
     window.addEventListener("eip6963:announceProvider", (event) => {
       const detail = (event as CustomEvent<AnnouncedWallet>).detail;
       if (!detail?.provider || !detail.info?.uuid) return;
+      const isNew = !announced.has(detail.info.uuid);
       announced.set(detail.info.uuid, detail);
       attachListeners(detail.provider);
-      onProviderChange();
+      if (isNew) onProviderChange();
     });
   }
-  window.dispatchEvent(new Event("eip6963:requestProvider"));
+  // Dispatch once only: dispatching on every refresh re-triggers announce
+  // handlers, which refresh again — an infinite loop that freezes the page.
+  if (!discoveryDispatched) {
+    discoveryDispatched = true;
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+  }
 }
 
 const PREFERENCE = ["metamask", "rabby", "okx", "coinbase", "phantom", "trust"];
