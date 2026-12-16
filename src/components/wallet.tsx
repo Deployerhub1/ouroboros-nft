@@ -48,10 +48,99 @@ function setWalletOff(off: boolean) {
   }
 }
 
+type AnnouncedWallet = {
+  info: { uuid: string; name: string; rdns?: string };
+  provider: EthereumProvider;
+};
+
+// Several wallet extensions can be installed at once (MetaMask, OKX, Rabby…)
+// and window.ethereum may point at one that is not connected. EIP-6963 lets
+// each wallet announce itself so we can find the one actually connected.
+const announced = new Map<string, AnnouncedWallet>();
+const listened = new Set<EthereumProvider>();
+let chosen: EthereumProvider | null = null;
+let discoveryStarted = false;
+let onProviderChange: () => void = () => {};
+
+function attachListeners(eth: EthereumProvider) {
+  if (!eth.on || listened.has(eth)) return;
+  listened.add(eth);
+  const handler = () => onProviderChange();
+  eth.on("accountsChanged", handler);
+  eth.on("chainChanged", handler);
+}
+
+function ensureDiscovery() {
+  if (typeof window === "undefined") return;
+  if (!discoveryStarted) {
+    discoveryStarted = true;
+    window.addEventListener("eip6963:announceProvider", (event) => {
+      const detail = (event as CustomEvent<AnnouncedWallet>).detail;
+      if (!detail?.provider || !detail.info?.uuid) return;
+      announced.set(detail.info.uuid, detail);
+      attachListeners(detail.provider);
+      onProviderChange();
+    });
+  }
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+}
+
+const PREFERENCE = ["metamask", "rabby", "okx", "coinbase", "phantom", "trust"];
+
+function preferenceRank(w: AnnouncedWallet): number {
+  const hay = `${w.info.rdns ?? ""} ${w.info.name}`.toLowerCase();
+  const i = PREFERENCE.findIndex((p) => hay.includes(p));
+  return i === -1 ? PREFERENCE.length : i;
+}
+
+function candidates(): EthereumProvider[] {
+  ensureDiscovery();
+  const list: EthereumProvider[] = [];
+  const seen = new Set<EthereumProvider>();
+  const push = (eth: EthereumProvider | null | undefined) => {
+    if (eth && !seen.has(eth)) {
+      seen.add(eth);
+      list.push(eth);
+      attachListeners(eth);
+    }
+  };
+  push(chosen);
+  [...announced.values()]
+    .sort((a, b) => preferenceRank(a) - preferenceRank(b))
+    .forEach((w) => push(w.provider));
+  if (typeof window !== "undefined") {
+    const eth = (
+      window as unknown as {
+        ethereum?: EthereumProvider & { providers?: EthereumProvider[] };
+      }
+    ).ethereum;
+    eth?.providers?.forEach(push);
+    push(eth);
+  }
+  return list;
+}
+
 function provider(): EthereumProvider | null {
-  if (typeof window === "undefined") return null;
-  const eth = (window as unknown as { ethereum?: EthereumProvider }).ethereum;
-  return eth ?? null;
+  return candidates()[0] ?? null;
+}
+
+/** Find a wallet that already has an account connected to this site. */
+async function pickAuthorized(): Promise<{
+  eth: EthereumProvider;
+  accounts: string[];
+} | null> {
+  for (const eth of candidates()) {
+    try {
+      const accounts = (await eth.request({ method: "eth_accounts" })) as string[];
+      if (accounts?.[0]) {
+        chosen = eth;
+        return { eth, accounts };
+      }
+    } catch {
+      /* wallet locked or not ready — try the next one */
+    }
+  }
+  return null;
 }
 
 function parseChainId(value: unknown): number | null {
@@ -63,8 +152,8 @@ function parseChainId(value: unknown): number | null {
   return null;
 }
 
-async function readSession(eth: EthereumProvider) {
-  const accounts = (await eth.request({ method: "eth_accounts" })) as string[];
+async function readSession(eth: EthereumProvider, known?: string[]) {
+  const accounts = known ?? ((await eth.request({ method: "eth_accounts" })) as string[]);
   const chain = parseChainId(await eth.request({ method: "eth_chainId" }));
   const address = accounts[0] ? normalizeAddress(accounts[0]) : null;
   let balanceWei: bigint | null = null;
@@ -94,8 +183,21 @@ export async function sendChainTransaction(args: {
   valueWei: string;
   gasLimit?: number;
 }): Promise<string> {
-  const eth = provider();
+  let eth = provider();
   if (!eth) throw new Error("No wallet in this browser. Install a wallet, then connect.");
+  // Use the wallet that actually holds the sending account.
+  for (const candidate of candidates()) {
+    try {
+      const accs = (await candidate.request({ method: "eth_accounts" })) as string[];
+      if (accs?.[0] && normalizeAddress(accs[0]) === args.from.toLowerCase()) {
+        eth = candidate;
+        chosen = candidate;
+        break;
+      }
+    } catch {
+      /* try next wallet */
+    }
+  }
   let amount: bigint;
   try {
     amount = BigInt(args.valueWei);
@@ -158,25 +260,30 @@ export const useWallet = create<WalletStore>((set, get) => ({
   balanceWei: null,
   note: null,
   refresh: async () => {
-    const eth = provider();
+    const any = provider();
     if (walletHeldOff()) {
-      set({ phase: eth ? "ready" : "absent", address: null, chainId: null, balanceWei: null });
+      set({ phase: any ? "ready" : "absent", address: null, chainId: null, balanceWei: null });
       return;
     }
-    if (!eth) {
+    if (!any) {
       set({ phase: "absent", address: null, chainId: null, balanceWei: null });
       return;
     }
     try {
-      const session = await readSession(eth);
+      const found = await pickAuthorized();
+      if (!found) {
+        set({ phase: "ready", address: null, chainId: null, balanceWei: null });
+        return;
+      }
+      const session = await readSession(found.eth, found.accounts);
       set({ phase: "ready", ...session, note: null });
     } catch {
       set({ phase: "ready", address: null, chainId: null, balanceWei: null });
     }
   },
   connect: async () => {
-    const eth = provider();
-    if (!eth) {
+    const list = candidates();
+    if (list.length === 0) {
       set({
         phase: "absent",
         note: "No wallet found in this browser. Open this page in your wallet's browser, or install a wallet extension.",
@@ -184,19 +291,35 @@ export const useWallet = create<WalletStore>((set, get) => ({
       return;
     }
     setWalletOff(false);
-    try {
-      await eth.request({ method: "eth_requestAccounts" });
+    // Already connected in one of the installed wallets? Use that one.
+    if (await pickAuthorized()) {
       await get().refresh();
       const { address, chainId } = get();
-      if (address && chainId !== SETTLEMENT_CHAIN_ID) {
-        await get().switchChain();
-      }
-    } catch {
-      set({ note: "Wallet request declined. Nothing was connected." });
+      if (address && chainId !== SETTLEMENT_CHAIN_ID) await get().switchChain();
+      return;
     }
+    // Otherwise ask each wallet in turn until one connects.
+    for (const eth of list) {
+      try {
+        const accounts = (await eth.request({
+          method: "eth_requestAccounts",
+        })) as string[];
+        if (accounts?.[0]) {
+          chosen = eth;
+          await get().refresh();
+          const { address, chainId } = get();
+          if (address && chainId !== SETTLEMENT_CHAIN_ID) await get().switchChain();
+          return;
+        }
+      } catch {
+        /* declined or unavailable in this wallet — try the next */
+      }
+    }
+    set({ note: "Wallet request declined. Nothing was connected." });
   },
   disconnect: async () => {
     setWalletOff(true);
+    chosen = null;
     const eth = provider();
     if (eth) {
       try {
@@ -284,16 +407,13 @@ export function WalletPill() {
   const refresh = useWallet((s) => s.refresh);
 
   useEffect(() => {
+    onProviderChange = () => void refresh();
     void refresh();
-    const eth = provider();
-    if (!eth?.on) return;
-    const onChange = () => void refresh();
-    eth.on("accountsChanged", onChange);
-    eth.on("chainChanged", onChange);
-    return () => {
-      eth.removeListener?.("accountsChanged", onChange);
-      eth.removeListener?.("chainChanged", onChange);
-    };
+    // Extensions can inject late — keep looking for a few seconds.
+    const timers = [300, 800, 1500, 3000].map((ms) =>
+      window.setTimeout(() => void refresh(), ms),
+    );
+    return () => timers.forEach((t) => window.clearTimeout(t));
   }, [refresh]);
 
   const wrong = phase === "ready" && address !== null && chainId !== SETTLEMENT_CHAIN_ID;
