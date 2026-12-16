@@ -556,7 +556,7 @@ export function Discover() {
       <div className="grid items-start gap-8 lg:grid-cols-12">
         <div className="lg:col-span-6">
           <p className="font-mono text-xs uppercase tracking-widest text-muted">
-            10,000 seals · Robinhood Chain{IS_MAINNET ? " mainnet" : " testnet"}
+            10,000 seals · Robinhood Chain{IS_MAINNET ? "" : " testnet"}
           </p>
           <h1 className="mt-3 font-display text-4xl leading-tight text-bone sm:text-5xl">
             You don't pick a picture.
@@ -632,7 +632,7 @@ export function Discover() {
                 <p className="mt-1 text-sm text-muted">
                   {cents <= 0
                     ? "Free for this seal. You still pay network gas."
-                    : "One payment in ETH. 40% stays in The Loop; 60% goes to the collection wallet. Nothing added on top."}
+                    : "One payment in ETH. 40% stays in The Loop; 60% goes to the treasury. Nothing added on top."}
                   {gasWei !== null ? ` Est. gas ${formatEthWei(gasWei.toString())} ETH.` : ""}
                 </p>
               </div>
@@ -817,13 +817,12 @@ export function Discover() {
             )}
             <a
               className="underline decoration-line underline-offset-4 hover:text-bone"
-              href={explorerAddressUrl(TREASURY_ADDRESS)}
+              href="https://x.com/ouroboroNF"
               target="_blank"
               rel="noreferrer"
             >
-              Collection wallet {shortHex(TREASURY_ADDRESS, 6, 4)} ↗
+              @ouroboroNF ↗
             </a>
-            <span>Only mint from ouroborosnft.xyz</span>
           </div>
 
         </section>
@@ -841,7 +840,7 @@ export function Discover() {
           },
           {
             title: "3 · Mint (one transaction)",
-            body: "You pay the mint price + gas once. 40% stays in The Loop, 60% goes to the collection wallet. First confirmed mint keeps the seal.",
+            body: "You pay the mint price + gas once. 40% stays in The Loop, 60% goes to the treasury. First confirmed mint keeps the seal.",
           },
         ].map((card) => (
           <article key={card.title} className="border border-line bg-surface p-5">

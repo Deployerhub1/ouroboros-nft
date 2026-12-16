@@ -67,7 +67,7 @@ export function LoopIntro({ children }: { children?: ReactNode }) {
         <ol className="mt-4 space-y-3 text-sm text-muted">
           <li>
             <strong className="text-bone">1 · Collecting.</strong> 40% of every mint price in this
-            group of 500 stays in the contract. The other 60% goes to the collection wallet.
+            group of 500 stays in the contract. The other 60% goes to the treasury.
             Nothing is added on top.
           </li>
           <li>
@@ -123,7 +123,7 @@ export function LoopHome() {
         <p className="mt-6 border border-gold bg-surface p-4 text-sm text-bone">
           {formatEthWei(board.stranded.toString())} ETH is set aside in the contract because no
           open loop could take a roll. It joins Loop 20 when that loop opens, and is never sent to
-          the collection wallet.
+          the treasury.
         </p>
       ) : null}
       <LoopBody

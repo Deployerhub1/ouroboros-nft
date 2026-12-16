@@ -85,7 +85,7 @@ async function readSession(eth: EthereumProvider) {
 /**
  * Send a transaction to the pinned contract. Chain and account are
  * re-read from the wallet immediately before sending — cached UI state
- * is never trusted with real ETH.
+ * is never trusted with funds.
  */
 export async function sendChainTransaction(args: {
   from: Hex;

@@ -76,8 +76,8 @@ export const ROBINHOOD = IS_MAINNET ? MAINNET : TESTNET;
 export const SETTLEMENT_CHAIN_ID = ROBINHOOD.chainId;
 export const SETTLEMENT_CHAIN_HEX = ROBINHOOD.chainIdHex;
 export const NETWORK_LABEL = IS_MAINNET
-  ? "Robinhood Chain Mainnet · Real ETH"
-  : "Robinhood Chain Testnet · No real value";
+  ? "Robinhood Chain"
+  : "Robinhood Chain Testnet";
 export const NETWORK_SHORT = IS_MAINNET ? "Mainnet" : "Testnet";
 
 /** Faucet exists on testnet only; never show it on mainnet. */

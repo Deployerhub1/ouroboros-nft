@@ -5,8 +5,6 @@ import { useHydrateChamber } from "@/lib/ouroboros/store";
 import { NetworkPill, WalletPill } from "@/components/wallet";
 import {
   CONTRACT_ADDRESS,
-  IS_MAINNET,
-  TREASURY_ADDRESS,
   explorerAddressUrl,
 } from "@/lib/ouroboros/wick";
 import { shortHex } from "@/lib/ouroboros/format";
@@ -53,7 +51,15 @@ export function Shell({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
-          <div className="ml-auto">
+          <a
+            href="https://x.com/ouroboroNF"
+            target="_blank"
+            rel="noreferrer"
+            className="ml-auto inline-flex min-h-11 items-center px-2 text-sm text-muted hover:text-bone"
+          >
+            @ouroboroNF ↗
+          </a>
+          <div>
             <WalletPill />
           </div>
         </div>
@@ -66,9 +72,6 @@ export function Shell({ children }: { children: ReactNode }) {
           every 20 seals. 40% of each price stays in The Loop for that group of 500 and is voted to
           one recipient — it is not paid to holders. Holding a seal pays you nothing. There is no
           token.
-        </p>
-        <p className="mt-4 text-sm text-gold">
-          Only mint from ouroborosnft.xyz.
         </p>
         <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-xs text-muted">
           {CONTRACT_ADDRESS ? (
@@ -84,14 +87,13 @@ export function Shell({ children }: { children: ReactNode }) {
             <span>Contract not pinned yet</span>
           )}
           <a
-            className="underline decoration-line underline-offset-4 hover:text-bone"
-            href={explorerAddressUrl(TREASURY_ADDRESS)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Collection wallet {shortHex(TREASURY_ADDRESS, 6, 4)} ↗
-          </a>
-          <span>{IS_MAINNET ? "Mainnet · real ETH" : "Testnet · no real value"}</span>
+              className="underline decoration-line underline-offset-4 hover:text-bone"
+              href="https://x.com/ouroboroNF"
+              target="_blank"
+              rel="noreferrer"
+            >
+              @ouroboroNF ↗
+            </a>
         </div>
       </footer>
     </div>

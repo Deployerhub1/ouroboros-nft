@@ -66,7 +66,7 @@ function HowItWorksPage() {
             minted. When minting is busy, “heat” can push the price a little higher and make the
             search harder (up to 20 bits); when it's quiet, heat cools and both settle back —
             never below the base price. The exact ETH amount is shown before you sign. You pay once:
-            40% stays in The Loop, 60% goes to the collection wallet. Nothing is added on top.
+            40% stays in The Loop, 60% goes to the treasury. Nothing is added on top.
             Gas is always required, even for a free seal.
           </p>
         </Section>
@@ -121,10 +121,9 @@ function HowItWorksPage() {
             Funds roll to a later loop. If the final loop fails, they stay in the contract and the
             vote can be retried with fresh proposals.
           </Faq>
-          <Faq q={IS_MAINNET ? "Is this mainnet?" : "Is this real money?"}>
+          <Faq q={IS_MAINNET ? "Which contract am I signing?" : "Is this real money?"}>
             {IS_MAINNET ? (
               <>
-                Yes — Robinhood Chain mainnet, real ETH.{" "}
                 {CONTRACT_ADDRESS ? (
                   <>
                     Contract{" "}
@@ -166,11 +165,11 @@ function HowItWorksPage() {
             </p>
             <p>
               Of every mint price, 40% stays in The Loop for original minters to vote on, and
-              60% goes to the collection wallet. Nothing is added on top, and holding a seal
+              60% goes to the treasury. Nothing is added on top, and holding a seal
               pays nothing.
             </p>
             <p>
-              Collection wallet:{" "}
+              Treasury:{" "}
               <a
                 className="font-mono text-mist underline underline-offset-4"
                 href={explorerAddressUrl(TREASURY_ADDRESS)}
@@ -178,6 +177,17 @@ function HowItWorksPage() {
                 rel="noreferrer"
               >
                 {TREASURY_ADDRESS}
+              </a>
+            </p>
+            <p>
+              Updates on X:{" "}
+              <a
+                className="text-mist underline underline-offset-4"
+                href="https://x.com/ouroboroNF"
+                target="_blank"
+                rel="noreferrer"
+              >
+                @ouroboroNF
               </a>
             </p>
           </div>
