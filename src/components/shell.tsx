@@ -52,10 +52,18 @@ export function Shell({ children }: { children: ReactNode }) {
             })}
           </nav>
           <a
-            href="https://x.com/ouroboroNF"
+            href="https://opensea.io/collection/ouroboros-687151552"
             target="_blank"
             rel="noreferrer"
             className="ml-auto inline-flex min-h-11 items-center px-2 text-sm text-muted hover:text-bone"
+          >
+            OpenSea ↗
+          </a>
+          <a
+            href="https://x.com/ouroboroNF"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center px-2 text-sm text-muted hover:text-bone"
           >
             @ouroboroNF ↗
           </a>
