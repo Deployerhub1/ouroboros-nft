@@ -108,7 +108,7 @@ function HowItWorksPage() {
                 ["×2", "harder with every extra bit"],
                 ["5 × 2,000", "chapters, rising floors"],
                 ["20 × 500", "loops, 40% pooled"],
-                ["$24,950", "all 10,000 at opening heat"],
+                ["1", "seal open at a time"],
               ] as Array<[string, string]>
             ).map(([value, label], i) => (
               <div
@@ -130,20 +130,19 @@ function HowItWorksPage() {
             back down. Five chapters of 2,000 seals raise the floor as the collection grows, and
             heat never falls below 14 bits — a late seal is always harder-won than an early one.
           </p>
-          <h3 className="mt-6 font-display text-2xl text-bone">A price in pennies</h3>
+          <h3 className="mt-6 font-display text-2xl text-bone">One seal at a time</h3>
           <p className="mt-2">
-            The first 20 seals are free. From there the price rises by one cent every 20 seals:
-            seal 500 costs about 24 cents at opening heat, seal 5,000 about $2.49, and the final
-            seal $4.99. Mint the whole collection at opening heat and it totals $24,950 — of
-            which 40% pools into The Loop, loop by loop, for minters to vote to one recipient.
+            There is never a shelf of seals to pick from. Exactly one puzzle is open, everyone
+            hunting is racing for the same seal, and the first confirmed mint closes it and opens
+            the next. Along the way, 40% of every mint pools into The Loop, loop by loop, for
+            minters to vote to one recipient.
           </p>
           <h3 className="mt-6 font-display text-2xl text-bone">Sealed, then all at once</h3>
           <p className="mt-2">
             Every seal wears the covered mark while minting runs. There is no early reveal, no
             rarity peek, no choosing: when seal 10,000 mints, all 10,000 artworks reveal in the
             same moment. The artwork and metadata live fully on-chain — no server to switch off —
-            the discoverer of each seal is recorded forever, even after a sale, and secondary
-            sales carry a 5% royalty.
+            the discoverer of each seal is recorded forever, even after a sale.
           </p>
           <p className="mt-4 border-l-2 border-gold pl-3">
             One seal at a time. One open puzzle. The first confirmed mint keeps it — that race is
@@ -213,8 +212,7 @@ function HowItWorksPage() {
             <p>
               The first 20 seals are free. After that the base mint price rises by 1 cent for
               every 20 seals minted, and busy heat can raise it a little above the base — never
-              below it. At opening heat the whole collection would total $24,950. You pay once,
-              in ETH, at the price shown before you sign.
+              below it. You pay once, in ETH, at the price shown before you sign.
             </p>
             <p>
               Of every mint price, 40% pools into The Loop for original minters to vote to one

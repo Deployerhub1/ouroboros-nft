@@ -902,7 +902,7 @@ function MechanismShowcase() {
     ["16 → 20", "bits of heat as minting heats up"],
     ["5 × 2,000", "chapters, each harder than the last"],
     ["20 loops", "of 500 seals, 40% pooled in each"],
-    ["$24,950", "whole collection at opening heat"],
+    ["1", "seal open at a time — first confirmed mint keeps it"],
   ];
   const cards: Array<[string, string, string]> = [
     [
@@ -916,14 +916,14 @@ function MechanismShowcase() {
       "16 bits open · 20 bits ceiling · 14-bit floor",
     ],
     [
-      "03 · A price that climbs by pennies",
-      "The first 20 seals are free. After that the price rises by a single cent every 20 seals — the last seal costs $4.99 at opening heat. The entire 10,000-seal collection totals $24,950, and 40% of every mint pools into The Loop.",
-      "$0.00 → $4.99 · 40% to The Loop",
+      "03 · One seal at a time",
+      "There is never a menu of seals to choose from. Exactly one puzzle is open, everyone hunting is racing for the same seal, and the first confirmed mint closes it and opens the next. 40% of every mint pools into The Loop, where minters vote it to one recipient.",
+      "1 open seal · 20 loops · 40% pooled",
     ],
     [
       "04 · Sealed until the end",
-      "Nobody sees their artwork while minting runs — not even the minter. When seal 10,000 lands, all 10,000 reveal in the same moment. Artwork and metadata live fully on-chain, your name as discoverer is recorded forever even if you sell, and secondary sales carry a 5% royalty.",
-      "10,000 sealed · 1 reveal · 5% royalty",
+      "Nobody sees their artwork while minting runs — not even the minter. When seal 10,000 lands, all 10,000 reveal in the same moment. Artwork and metadata live fully on-chain, your name as discoverer is recorded forever even if you sell.",
+      "10,000 sealed · 1 reveal · fully on-chain",
     ],
   ];
   return (
@@ -964,7 +964,7 @@ function MechanismShowcase() {
 
       <figure className="mt-4 border border-line bg-surface p-5">
         <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
-          <span className="font-display text-xl text-bone">Price climbs. Heat breathes.</span>
+          <span className="font-display text-xl text-bone">Heat breathes.</span>
           <span className="font-mono text-[11px] uppercase tracking-widest text-muted">
             Seal 1 → 10,000
           </span>
@@ -973,7 +973,7 @@ function MechanismShowcase() {
           viewBox="0 0 720 180"
           className="mt-4 w-full"
           role="img"
-          aria-label="Mint price rises from free to $4.99 across 10,000 seals while search difficulty moves between 14 and 20 bits"
+          aria-label="Search difficulty moves between 14 and 20 bits across 10,000 seals, rising with every mint and cooling in the quiet"
         >
           {[30, 75, 120, 165].map((y) => (
             <line key={y} x1="40" x2="700" y1={y} y2={y} stroke="#3a342c" strokeWidth="1" />
@@ -982,22 +982,11 @@ function MechanismShowcase() {
             <line key={x} x1={x} x2={x} y1="30" y2="165" stroke="#3a342c" strokeWidth="1" />
           ))}
           <polyline
-            points="40,165 172,165 304,132 436,99 568,66 700,33"
-            fill="none"
-            stroke="#e4bc78"
-            strokeWidth="2"
-          />
-          <polyline
             points="40,98 130,72 220,90 310,58 400,82 490,50 580,74 700,44"
             fill="none"
             stroke="#c9efe4"
             strokeWidth="1.5"
           />
-          <circle cx="700" cy="33" r="3.5" fill="#e4bc78" />
-          <circle cx="40" cy="165" r="3.5" fill="#e4bc78" />
-          <text x="40" y="20" fill="#e4bc78" fontFamily="monospace" fontSize="11">
-            PRICE $0 → $4.99
-          </text>
           <text x="700" y="20" fill="#c9efe4" fontFamily="monospace" fontSize="11" textAnchor="end">
             HEAT 14–20 BITS
           </text>
@@ -1016,8 +1005,8 @@ function MechanismShowcase() {
           ))}
         </svg>
         <p className="mt-2 text-sm text-muted">
-          Gold: the mint price steps up a cent every 20 seals. Mint: search difficulty rises with
-          every mint and cools in the quiet — the harder the hunt, the hotter the chain.
+          Search difficulty rises with every mint and cools in the quiet — the harder the hunt,
+          the hotter the chain. Five chapters raise the floor as the collection grows.
         </p>
       </figure>
     </section>
