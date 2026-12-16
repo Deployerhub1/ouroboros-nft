@@ -33,6 +33,7 @@ function Collection() {
   const totalDiscoveries = useChamber((state) => state.totalDiscoveries);
   const pinned = useChamber((state) => state.pinned);
   const minted = useChamber((state) => state.head.minted);
+  const syncError = useChamber((state) => state.syncError);
   const address = useWallet((state) => state.address);
   const [chapter, setChapter] = useState("all");
   const [bits, setBits] = useState("all");
@@ -187,18 +188,26 @@ function Collection() {
           Originally minted by me
         </label>
         <p className="flex items-end pb-2 font-mono text-xs text-muted" aria-live="polite">
-          {matchCount.toLocaleString("en-US")} seals match
+          {syncError && matchCount === 0 && minted > 0
+            ? "catching up…"
+            : `${matchCount.toLocaleString("en-US")} seals match`}
           {pageLoading ? " · loading…" : ""}
         </p>
       </div>
 
       {!ready ? <p className="mt-8 text-muted">Loading the collection…</p> : null}
+      {ready && syncError ? (
+        <p className="mt-8 text-gold" aria-live="polite">
+          Collection is catching up… {minted.toLocaleString("en-US")} seals have minted so far;
+          the list below fills in as each one is indexed.
+        </p>
+      ) : null}
       {ready && pageError ? (
         <p className="mt-8 text-muted">
           The full collection could not be loaded, so this shows the most recent seals only.
         </p>
       ) : null}
-      {ready && !pageLoading && visible.length === 0 ? (
+      {ready && !pageLoading && visible.length === 0 && !syncError && minted === 0 ? (
         <p className="mt-8 text-muted">
           No seals match yet.{" "}
           <Link to="/" className="text-mist underline underline-offset-4">

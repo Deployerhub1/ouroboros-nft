@@ -101,7 +101,12 @@ const pageInput = z.object({
 const ZERO_HASH = `0x${"00".repeat(32)}` as Hex;
 const RECENT_LIMIT = 50;
 const LOG_CHUNK_BLOCKS = 2_000;
+const MIN_LOG_CHUNK_BLOCKS = 100;
 const MAX_CHUNKS_PER_SYNC = 50;
+// Adaptive retries (halving a rejected range) get their own budget so a
+// picky RPC cannot starve forward progress, but a sync still terminates.
+const MAX_LOG_ATTEMPTS_PER_SYNC = 200;
+const MAINNET_RPC_FALLBACK = "https://robinhood-rpc.publicnode.com";
 const SYNC_THROTTLE_MS = 3_000;
 
 type ServerConfig = {
@@ -134,17 +139,25 @@ function serverConfig(): ServerConfig {
     1,
     Math.floor(Number(envValue("CLAIM_CONFIRMATIONS") ?? "2")) || 2,
   );
-  return {
-    contract,
-    deployBlock,
-    rpcUrls:
-      rpcUrls.length > 0
-        ? rpcUrls
+  const configuredRpcUrls =
+    rpcUrls.length > 0
+      ? rpcUrls
+      : chainId === 4663
+        ? ["https://rpc.mainnet.chain.robinhood.com"]
         : [
             "https://rpc.testnet.chain.robinhood.com/rpc",
             "https://robinhood-sepolia-rpc.publicnode.com",
             "https://robinhood-testnet.drpc.org",
-          ],
+          ];
+  // Mainnet always gets a second endpoint to rotate to: a single public RPC
+  // rejecting eth_getLogs must not freeze the whole Collection indexer.
+  if (chainId === 4663 && !configuredRpcUrls.includes(MAINNET_RPC_FALLBACK)) {
+    configuredRpcUrls.push(MAINNET_RPC_FALLBACK);
+  }
+  return {
+    contract,
+    deployBlock,
+    rpcUrls: configuredRpcUrls,
     chainId,
     confirmations,
   };
@@ -159,23 +172,41 @@ async function database(): Promise<Sql> {
 // RPC
 // ---------------------------------------------------------------------------
 
-async function rpc(config: ServerConfig, method: string, params: unknown[]): Promise<unknown> {
+// Remember the endpoint that last answered; failures rotate to the next
+// configured RPC instead of hammering a dead/rejecting one first every call.
+let rpcStartIndex = 0;
+
+async function rpc(
+  config: ServerConfig,
+  method: string,
+  params: unknown[],
+  timeoutMs = 8_000,
+): Promise<unknown> {
   let last = "Robinhood Chain did not answer.";
-  for (const url of config.rpcUrls) {
+  const urls = config.rpcUrls;
+  for (let i = 0; i < urls.length; i++) {
+    const index = (rpcStartIndex + i) % urls.length;
+    const url = urls[index]!;
     try {
       const response = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
+      if (!response.ok) {
+        last = `RPC ${response.status} from ${url}`;
+        continue;
+      }
       const body = (await response.json()) as { result?: unknown; error?: { message?: string } };
       if (body.error) {
         last = body.error.message ?? last;
         continue;
       }
+      rpcStartIndex = index;
       return body.result ?? null;
-    } catch {
+    } catch (error) {
+      last = error instanceof Error ? error.message : last;
       continue;
     }
   }
@@ -521,11 +552,45 @@ async function upsertSeals(
   }
 }
 
+async function persistHead(
+  sql: Sql,
+  config: ServerConfig,
+  contract: Hex,
+  cursor: number,
+): Promise<void> {
+  const raw = await rpc(config, "eth_call", [{ to: contract, data: HEAD_SELECTOR }, "latest"]);
+  if (typeof raw !== "string" || !raw.startsWith("0x")) {
+    throw new Error("The collection did not answer head().");
+  }
+  const body = raw.slice(2);
+  if (body.length < 64 * 5) throw new Error("The collection head is incomplete.");
+  const nextId = Number(wordAt(body, 0));
+  const challenge = `0x${body.slice(64, 128)}`.toLowerCase();
+  const anchorMotes = Number(wordAt(body, 2));
+  const mintedAt = Number(wordAt(body, 3));
+  const minted = Number(wordAt(body, 4));
+  if (!isBytes32(challenge)) throw new Error("The collection challenge is not a hash.");
+  // Setting contract_address here (before any log sync) is what lets the
+  // snapshot's cacheMatches check trust minted/nextId/challenge even when
+  // eth_getLogs is failing — otherwise a contract switch (testnet -> mainnet)
+  // leaves the old coil row in place and the UI reports a fake 0 minted.
+  await sql`
+    update coil
+    set next_id = ${nextId}, challenge = ${challenge}, anchor_motes = ${anchorMotes},
+        last_mint_ms = ${mintedAt > 0 ? mintedAt * 1000 : 0}, minted = ${minted},
+        contract_address = ${contract}, chain_id = ${config.chainId},
+        last_synced_block = ${cursor}
+    where id = 1
+  `;
+}
+
 async function syncChain(sql: Sql, config: ServerConfig): Promise<SyncState> {
   if (!config.contract) {
     return { at: Date.now(), error: null, lastSyncedBlock: 0 };
   }
   const contract = config.contract;
+  let cursor = config.deployBlock - 1;
+  const failures: string[] = [];
   try {
     const chainId = hexToNumber(await rpc(config, "eth_chainId", []));
     if (chainId !== config.chainId) {
@@ -541,28 +606,70 @@ async function syncChain(sql: Sql, config: ServerConfig): Promise<SyncState> {
       last_synced_block: number;
     }>`select contract_address, last_synced_block from coil where id = 1`;
     const sameContract = (coil?.contract_address ?? "").toLowerCase() === contract;
-    let cursor = sameContract
+    // Discoveries are filtered by contract_address everywhere they are read,
+    // so a contract switch never needs a reset/delete — just restart the log
+    // cursor at the new contract's deploy block.
+    cursor = sameContract
       ? Math.max(config.deployBlock - 1, Number(coil?.last_synced_block ?? 0))
       : config.deployBlock - 1;
 
-    // Sync confirmed SealMinted logs in chunks; cursor persists so a long
-    // backfill (set DEPLOY_BLOCK!) progresses across calls.
-    for (let chunk = 0; chunk < MAX_CHUNKS_PER_SYNC && cursor < confirmedHead; chunk++) {
+    // 1) Head FIRST, persisted immediately. Minted/nextId/challenge must be
+    //    truthful even if log sync below fails outright.
+    try {
+      await persistHead(sql, config, contract, cursor);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "head() sync failed.";
+      console.error(`[ouroboros sync] head() failed for ${contract}: ${message}`);
+      failures.push(message);
+    }
+
+    // 2) Confirmed SealMinted logs, adaptive chunk size: public RPCs cap
+    //    eth_getLogs ranges/timeouts differently, so on rejection halve the
+    //    range (floor 100 blocks) and retry the same range; grow back toward
+    //    2,000 after successes. rpc() rotates endpoints on each attempt.
+    let chunkSize = LOG_CHUNK_BLOCKS;
+    let chunks = 0;
+    let attempts = 0;
+    while (
+      cursor < confirmedHead &&
+      chunks < MAX_CHUNKS_PER_SYNC &&
+      attempts < MAX_LOG_ATTEMPTS_PER_SYNC
+    ) {
       const from = cursor + 1;
-      const to = Math.min(confirmedHead, from + LOG_CHUNK_BLOCKS - 1);
-      const logs = (await rpc(config, "eth_getLogs", [
-        {
-          address: contract,
-          topics: [SEAL_MINTED_TOPIC],
-          fromBlock: `0x${from.toString(16)}`,
-          toBlock: `0x${to.toString(16)}`,
-        },
-      ])) as SealLog[] | null;
+      const to = Math.min(confirmedHead, from + chunkSize - 1);
+      attempts++;
+      let logs: SealLog[] | null;
+      try {
+        logs = (await rpc(config, "eth_getLogs", [
+          {
+            address: contract,
+            topics: [SEAL_MINTED_TOPIC],
+            fromBlock: `0x${from.toString(16)}`,
+            toBlock: `0x${to.toString(16)}`,
+          },
+        ])) as SealLog[] | null;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "eth_getLogs failed.";
+        if (chunkSize > MIN_LOG_CHUNK_BLOCKS) {
+          chunkSize = Math.max(MIN_LOG_CHUNK_BLOCKS, Math.floor(chunkSize / 2));
+          console.error(
+            `[ouroboros sync] eth_getLogs ${from}-${to} failed (${message}); retrying with ${chunkSize}-block chunks`,
+          );
+          continue;
+        }
+        console.error(
+          `[ouroboros sync] eth_getLogs ${from}-${to} failed at minimum chunk size: ${message}`,
+        );
+        failures.push(message);
+        break;
+      }
       const seals = (logs ?? [])
         .map((log) => parseSealLog(log, contract))
         .filter((seal): seal is ParsedSeal => seal !== null);
       await upsertSeals(sql, config, seals);
       cursor = to;
+      chunks++;
+      chunkSize = Math.min(LOG_CHUNK_BLOCKS, chunkSize * 2);
       await sql`
         update coil
         set contract_address = ${contract}, chain_id = ${config.chainId},
@@ -570,34 +677,37 @@ async function syncChain(sql: Sql, config: ServerConfig): Promise<SyncState> {
         where id = 1
       `;
     }
-
-    // Head cache from the contract itself.
-    const raw = await rpc(config, "eth_call", [{ to: contract, data: HEAD_SELECTOR }, "latest"]);
-    if (typeof raw !== "string" || !raw.startsWith("0x")) {
-      throw new Error("The collection did not answer head().");
+    if (cursor < confirmedHead && failures.length === 0) {
+      // Backfill still in progress (chunk budget spent): not an error, but
+      // surface it so the UI can say "catching up" instead of implying the
+      // indexed rows are the whole collection.
+      failures.push(
+        `Collection indexer is catching up (synced to block ${cursor} of ${confirmedHead}).`,
+      );
     }
-    const body = raw.slice(2);
-    if (body.length < 64 * 5) throw new Error("The collection head is incomplete.");
-    const nextId = Number(wordAt(body, 0));
-    const challenge = `0x${body.slice(64, 128)}`.toLowerCase();
-    const anchorMotes = Number(wordAt(body, 2));
-    const mintedAt = Number(wordAt(body, 3));
-    const minted = Number(wordAt(body, 4));
-    if (!isBytes32(challenge)) throw new Error("The collection challenge is not a hash.");
-    await sql`
-      update coil
-      set next_id = ${nextId}, challenge = ${challenge}, anchor_motes = ${anchorMotes},
-          last_mint_ms = ${mintedAt > 0 ? mintedAt * 1000 : 0}, minted = ${minted},
-          contract_address = ${contract}, chain_id = ${config.chainId},
-          last_synced_block = ${cursor}
-      where id = 1
-    `;
-    return { at: Date.now(), error: null, lastSyncedBlock: cursor };
-  } catch (error) {
+
+    // 3) Refresh head again so minted reflects mints that landed during the
+    //    log sync. Best-effort: the head from step 1 is already persisted.
+    try {
+      await persistHead(sql, config, contract, cursor);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "head() refresh failed.";
+      console.error(`[ouroboros sync] head() refresh failed for ${contract}: ${message}`);
+      if (failures.length === 0) failures.push(message);
+    }
+
     return {
       at: Date.now(),
-      error: error instanceof Error ? error.message : "Chain sync failed.",
-      lastSyncedBlock: lastSync.lastSyncedBlock,
+      error: failures.length > 0 ? failures.join(" ") : null,
+      lastSyncedBlock: cursor,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Chain sync failed.";
+    console.error(`[ouroboros sync] sync failed for ${contract}: ${message}`);
+    return {
+      at: Date.now(),
+      error: message,
+      lastSyncedBlock: Math.max(cursor, lastSync.lastSyncedBlock),
     };
   }
 }
